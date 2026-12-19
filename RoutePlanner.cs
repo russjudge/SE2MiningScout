@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Keen.VRage.Library.Mathematics;
 
 namespace SE2MiningScout;
@@ -38,6 +39,7 @@ internal static class RoutePlanner
     private const int RingPoints = 12;
     private const int MaxActive = 14;         // obstacles given points of their own in one plan
     private const int MaxExpansions = 500;
+    private const double MaxMilliseconds = 15;  // it runs on the simulation thread
 
     private static readonly Vector3D[] Directions = Fibonacci(SurfacePoints);
     private static readonly Vector3D[] FineDirections = Fibonacci(60);
@@ -86,7 +88,7 @@ internal static class RoutePlanner
         var middle = Search(start, end, spheres);
         if (middle == null)
         {
-            WhyNot = "everything in between is closed off";
+            WhyNot = "closed off, or too much in the way to sort out";
             return null;
         }
         foreach (var p in middle)
@@ -207,7 +209,8 @@ internal static class RoutePlanner
         AddPointsAway(goal, spheres, nodes);
         var active = new HashSet<int>();
         var wanted = new HashSet<int> { FirstHit(start, goal, spheres) };
-        while (wanted.Count > 0 && active.Count < MaxActive)
+        long deadline = Stopwatch.GetTimestamp() + (long)(MaxMilliseconds / 1000 * Stopwatch.Frequency);
+        while (wanted.Count > 0 && active.Count < MaxActive && Stopwatch.GetTimestamp() < deadline)
         {
             foreach (int i in wanted.OrderBy(i => Vector3D.Distance(start, spheres[i].C)))
             {
@@ -217,7 +220,7 @@ internal static class RoutePlanner
                 AddPointsRound(spheres[i], start, goal, spheres, nodes);
             }
             wanted.Clear();
-            var path = AStar(nodes, spheres, active, wanted);
+            var path = AStar(nodes, spheres, active, wanted, deadline);
             if (path != null)
                 return Straighten(start, path, spheres);
         }
@@ -280,7 +283,7 @@ internal static class RoutePlanner
         }
     }
 
-    private static List<Vector3D>? AStar(List<Vector3D> nodes, List<(Vector3D C, double R)> spheres, HashSet<int> active, HashSet<int> blockers)
+    private static List<Vector3D>? AStar(List<Vector3D> nodes, List<(Vector3D C, double R)> spheres, HashSet<int> active, HashSet<int> blockers, long deadline)
     {
         int n = nodes.Count;
         var cost = new double[n];
@@ -292,7 +295,7 @@ internal static class RoutePlanner
         var open = new PriorityQueue<int, double>();
         open.Enqueue(0, Vector3D.Distance(nodes[0], nodes[1]));
         int expansions = 0;
-        while (open.TryDequeue(out int cur, out _) && expansions < MaxExpansions)
+        while (open.TryDequeue(out int cur, out _) && expansions < MaxExpansions && Stopwatch.GetTimestamp() < deadline)
         {
             if (closed[cur])
                 continue;

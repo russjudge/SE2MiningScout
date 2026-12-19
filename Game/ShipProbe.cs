@@ -1,5 +1,6 @@
 using Keen.Game2.Simulation.Utils;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids.Physicss;
 using Keen.VRage.Core;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Data;
@@ -10,6 +11,7 @@ using Keen.VRage.Library.Mathematics;
 using Keen.VRage.Library.Memory;
 using Keen.VRage.Physics;
 using Keen.VRage.Physics.Colliders;
+using Keen.VRage.Physics.Data;
 using Keen.VRage.Physics.Queries;
 using Keen.VRage.Voxels.Components;
 using Keen.VRage.Voxels.Storage;
@@ -38,9 +40,10 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
     private readonly HashSet<Entity> _ownEntities = new();
     private readonly HashSet<string> _ignoredKinds = new();
     private List<Asteroids.Body> _rocks = new();
-    private IPhysicsCollider? _box, _wideBox;
+    private IPhysicsCollider? _box, _wideBox, _core;
     private BoundingBox _bounds;
-    private bool _physicsFailed, _rocksFailed;
+    private int _physicsFailures, _sweepsToSkip, _hitsLogged;
+    private bool _rocksFailed;
     private int _otherGrids;
 
     /// <summary>Metres from the ship's position to its furthest corner (all its connected grids).</summary>
@@ -55,6 +58,9 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         _ship = ship;
         _grid = grid;
     }
+
+    /// <summary>A docked ship and its station count as one ship, so the scout would be as big as the station.</summary>
+    public bool AttachedToStation => _ownEntities.Any(e => e.Components.OfType<GridPhysicsComponent>().Any(p => p.GridMotionType == BodyArgs.Motion.Static));
 
     /// <summary>Once a second: the ship's size, what else is around.</summary>
     public void Refresh()
@@ -77,13 +83,13 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         var box = new BoundingBox((Vector3)bounds.Min, (Vector3)bounds.Max);
         if (_box == null || (box.Min - _bounds.Min).Length() > 0.25f || (box.Max - _bounds.Max).Length() > 0.25f)
         {
+            DisposeColliders();
             _bounds = box;
-            _box?.Dispose();
             // A little smaller than the ship, so resting against a dock doesn't count as already inside it.
-            _wideBox?.Dispose();
             var physics = _server.Get<IPhysics>();
             Vector3 middle = (box.Min + box.Max) * 0.5f, half = (box.Max - box.Min) * 0.5f;
             _box = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half * 0.92f));
+            _core = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half * 0.7f));
             _wideBox = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half + new Vector3(WideMargin, WideMargin, WideMargin)));
         }
 
@@ -128,7 +134,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
             }
         }
 
-        if (_physicsFailed || clear < 0.01)
+        if (clear < 0.01 || (_sweepsToSkip > 0 && _sweepsToSkip-- > 0))
             return clear;
         try
         {
@@ -141,8 +147,10 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         }
         catch (Exception ex)
         {
-            _physicsFailed = true;
-            Log.Write($"Look-ahead: physics sweep failed, only asteroids are seen from now on: {ex}");
+            // Could be something closing mid-look: leave it for a second or two and try again.
+            _sweepsToSkip = 40;
+            if (++_physicsFailures is 1 or 10 or 100)
+                Log.Write($"Look-ahead: physics sweep failed ({_physicsFailures}x), other ships are only avoided by the route for a moment: {ex}");
         }
         return clear;
     }
@@ -217,7 +225,10 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
                 return d;
             // Something is already within the margin: only the hull itself counts then.
         }
-        return Sweep(_box, from, dir, length, out what);
+        double clear = Sweep(_box, from, dir, length, out what);
+        // Resting against something counts as a hit whichever way it moves, also straight away from it. Then ask
+        // again for the ship's core: that still sees what is really ahead.
+        return clear < 0.05 && what != null ? Sweep(_core, from, dir, length, out what) : clear;
     }
 
     private double Sweep(IPhysicsCollider? box, Vector3D from, Vector3D dir, double length, out string? what)
@@ -247,7 +258,15 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
             SweepQueryHit hit = hits.Data[0];
             what = Describe(hit.Body);
             if (what != null)
-                return Math.Clamp(hit.Fraction, 0, 1) * length;
+            {
+                double travel = Math.Clamp(hit.Fraction, 0, 1) * length;   // 0..1 of Direction, as the game's camera reads it
+                if (_hitsLogged < 3)
+                {
+                    _hitsLogged++;
+                    Log.Write($"Look-ahead: sweep hit {what} after {travel:0.0} of {length:0.0} m (fraction {hit.Fraction:0.000}, contact {Vector3D.Distance(hit.Position, from):0.0} m from the ship's centre).");
+                }
+                return travel;
+            }
             ignored.Add(hit.Body);
         }
         return length;
@@ -276,10 +295,14 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
             yield return new Vector3D((i & 1) == 0 ? b.Min.X : b.Max.X, (i & 2) == 0 ? b.Min.Y : b.Max.Y, (i & 4) == 0 ? b.Min.Z : b.Max.Z);
     }
 
-    public void Dispose()
+    /// <summary>Only while its world is still loaded: the colliders belong to that world's physics.</summary>
+    public void Dispose() => DisposeColliders();
+
+    private void DisposeColliders()
     {
-        _box?.Dispose();
-        _wideBox?.Dispose();
-        _box = _wideBox = null;
+        var old = new[] { _box, _wideBox, _core };
+        _box = _wideBox = _core = null;   // first, so a failure can't leave a dead collider in use
+        foreach (var c in old)
+            c?.Dispose();
     }
 }

@@ -105,6 +105,9 @@ internal sealed class Navigator
         }
         bool tight = _leg < _route.Count && _route[_leg].Exact;
         // A straight way out of (or into) a tight spot is flown to its end: planning again half way could flip it.
+        // Nor is a route that still works replaced: an equally good one the other way round would make it dither.
+        if (_route.Count > 0 && now >= _nextPlan && !tight && StillClear(pos, obstacles, room))
+            _nextPlan = now + PlanSeconds;
         if (_route.Count == 0 || (now >= _nextPlan && !tight))
         {
             if (_route.Count == 0 && now < _nextPlan)
@@ -174,6 +177,14 @@ internal sealed class Navigator
             : _route.Skip(_leg).Count(w => !w.Exact) > 1 ? "going round an obstacle"
             : "";
         return cmd;
+    }
+
+    private bool StillClear(Vector3D pos, List<Obstacle> obstacles, Clearance room)
+    {
+        for (int i = _leg; i < _route.Count && !_route[i].Exact; i++)
+            if (!RoutePlanner.InSight(i == _leg ? pos : _route[i - 1].Point, _route[i].Point, obstacles, room))
+                return false;
+        return true;
     }
 
     /// <summary>No route right now: hold position and look again shortly.</summary>

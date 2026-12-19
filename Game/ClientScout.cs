@@ -38,6 +38,7 @@ internal static class ClientScout
             _session = client;
             lock (Placed)
                 Placed.Clear();
+            ScoutBus.MarkerRequests.Clear();   // left over from another world
             Asteroids.Forget();
             _measuring = true;
             ScoutBus.Asteroids = Array.Empty<AsteroidInfo>();

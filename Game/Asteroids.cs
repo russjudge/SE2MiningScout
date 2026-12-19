@@ -28,6 +28,7 @@ internal static class Asteroids
     private static readonly ConcurrentDictionary<string, (Vector3D Center, double Radius)> Measured = new();
 
     private static readonly ConcurrentDictionary<string, bool> BeingMeasured = new();
+    private static readonly ConcurrentDictionary<string, int> FailedMeasures = new();
     private static int _world;
 
     /// <summary>New world: forget the measurements (keys can repeat between worlds).</summary>
@@ -36,6 +37,7 @@ internal static class Asteroids
         Interlocked.Increment(ref _world);
         Measured.Clear();
         BeingMeasured.Clear();
+        FailedMeasures.Clear();
     }
 
     /// <param name="measure">Start measuring rocks that only have a generous guess for a size so far. It runs on
@@ -126,24 +128,30 @@ internal static class Asteroids
     private static void MeasureInBackground(string key, IStorage storage, double voxelSize, (Vector3D, double) guess)
     {
         int world = Volatile.Read(ref _world);
-        System.Threading.Tasks.Task.Run(() =>
+        System.Threading.Tasks.Task.Run(async () =>
         {
-            OneAtATime.Wait();
+            await OneAtATime.WaitAsync();
             try
             {
                 if (world != Volatile.Read(ref _world))
                     return;
-                var size = guess;
+                (Vector3D, double)? size = null;
                 try
                 {
-                    size = Measure(storage, voxelSize) ?? guess;
+                    size = Measure(storage, voxelSize);
                 }
                 catch (Exception ex)
                 {
-                    Log.Write($"Couldn't measure asteroid {key}, using its whole box: {ex.Message}");
+                    Log.Write($"Couldn't measure asteroid {key}: {ex.Message}");
                 }
-                if (world == Volatile.Read(ref _world))
-                    Measured[key] = size;
+                if (world != Volatile.Read(ref _world))
+                    return;
+                // Nothing found usually means it was being unloaded just then: try a few times before settling
+                // for its whole storage box.
+                if (size == null && FailedMeasures.AddOrUpdate(key, 1, (_, n) => n + 1) < 4)
+                    BeingMeasured.TryRemove(key, out _);
+                else
+                    Measured[key] = size ?? guess;
             }
             finally
             {
@@ -151,7 +159,6 @@ internal static class Asteroids
             }
         });
     }
-
     /// <summary>
     /// The sphere the rock really fits in, in metres from the storage's corner; null if the storage is empty.
     /// Finds the furthest voxel in each direction by splitting only the most promising box each time, so it
@@ -219,7 +226,7 @@ internal static class Asteroids
         if (min.X > max.X || min.Y > max.Y || min.Z > max.Z)
             return false;
         var box = new BoundingBoxI(min, max);
-        return storage.Intersect(in box, 0) is ContainmentType.Intersects or ContainmentType.Contains;
+        return storage.Intersect(in box, 0, false) is ContainmentType.Intersects or ContainmentType.Contains;
     }
 
     /// <summary>The procedural id (same on client and server), or a position key if there is none.</summary>

@@ -56,7 +56,8 @@ Settings are kept in `scout-settings.json` next to the DLL.
 - Prototype: single player only, one scout at a time.
 - Range tops out around 10 km: the game only streams asteroids that far to the client.
 - Uses an existing block (the Ore Detector) as the scout block; there is no new block model.
-- Needs working thrusters in all six directions: without them it can't brake every way, so it won't start.
+- Needs working thrusters in all six directions: without them it can't brake every way, so it won't start. It also won't start while
+  docked to a station: undock first.
 - It avoids things it could fly into; it doesn't dodge something that flies into it.
 - It comes back to its start point facing roughly the way it left, but doesn't dock.
 - Loose items, characters and small debris that isn't a grid are ignored.

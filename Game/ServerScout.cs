@@ -36,7 +36,8 @@ internal static class ServerScout
 
     private static readonly ScoutMission Mission = new();
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
-    private static readonly ConcurrentQueue<(string Key, List<OreFind>? Finds, string? Error)> ScanResults = new();
+    private static readonly ConcurrentQueue<(int Mission, string Key, List<OreFind>? Finds, string? Error)> ScanResults = new();
+    private static int _mission;                  // counts starts, so a scan from an earlier one is recognised
 
     private static Session? _session;
     private static Entity? _gridEntity;
@@ -74,7 +75,7 @@ internal static class ServerScout
             return;
         if (!ReferenceEquals(server, _session))
         {
-            Finish("world unloaded");
+            Finish("world unloaded", worldGone: true);
             return;
         }
         if (!TryReadShip(out var ship))
@@ -93,7 +94,8 @@ internal static class ServerScout
         }
 
         while (ScanResults.TryDequeue(out var r))
-            OnScanResult(r.Key, r.Finds, r.Error, now);
+            if (r.Mission == _mission)
+                OnScanResult(r.Key, r.Finds, r.Error, now);
 
         var cmd = Mission.Tick(ship, now, ScoutSettingsStore.Current, ScoutBus.Asteroids, _fuelPercent, _damage,
             new Surroundings(_probe!.ShipRadius, _probe.Others, _probe));
@@ -147,12 +149,23 @@ internal static class ServerScout
                     _grid = null;
                     return;
                 }
+                _probe = new ShipProbe(server, _gridEntity, _grid);
+                _probe.Refresh();
+                if (_probe.AttachedToStation)
+                {
+                    ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = "This ship is attached to a station - undock it first" };
+                    Log.Write("Start refused: the ship is attached to a static grid.");
+                    _probe.Dispose();
+                    _probe = null;
+                    _gridEntity = null;
+                    _grid = null;
+                    return;
+                }
+                _mission++;
                 SetupShip();
                 BaselineDamage();
                 _damage = null;
                 ReadFuel();
-                _probe = new ShipProbe(server, _gridEntity, _grid);
-                _probe.Refresh();
                 _nextSlowCheck = now + 1;
                 Mission.Start(ship, gridName, now);
                 Log.Write($"Scout started on \"{gridName}\" at {Asteroids.Fmt(ship.Position)}: mass {ship.Mass:0} kg, " +
@@ -222,9 +235,10 @@ internal static class ServerScout
     }
 
     /// <summary>Mission over (or ship lost): release the stick so the last input doesn't stick, publish, forget the ship.</summary>
-    private static void Finish(string? reason)
+    /// <param name="worldGone">The ship's world is no longer loaded: let go of everything in it without touching it.</param>
+    private static void Finish(string? reason, bool worldGone = false)
     {
-        if (_gridEntity != null)
+        if (_gridEntity != null && !worldGone)
         {
             try
             {
@@ -242,8 +256,11 @@ internal static class ServerScout
         Publish();
         _gridEntity = null;
         _grid = null;
-        try { _probe?.Dispose(); }
-        catch (Exception ex) { Log.Write($"Probe clean-up failed: {ex.Message}"); }
+        if (!worldGone)
+        {
+            try { _probe?.Dispose(); }
+            catch (Exception ex) { Log.Write($"Probe clean-up failed: {ex.Message}"); }
+        }
         _probe = null;
     }
 
@@ -375,10 +392,10 @@ internal static class ServerScout
         Vector3D c = target.Center;
         var box = new BoundingBoxD(c - new Vector3D(r, r, r), c + new Vector3D(r, r, r));
         Log.Write($"Scanning {target.Key} (server {body.Value.Info.Key}) for {ores.Length} ore types in a {2 * r:0} m box.");
-        ScanAsync(body.Value.Storage, box, ores, target.Key, c).SkipWait();
+        ScanAsync(body.Value.Storage, box, ores, _mission, target.Key, c).SkipWait();
     }
 
-    private static async KTask ScanAsync(VoxelStorageComponentBase storage, BoundingBoxD box, ImmutableArray<VoxelMaterialDefinition> ores, string key, Vector3D center)
+    private static async KTask ScanAsync(VoxelStorageComponentBase storage, BoundingBoxD box, ImmutableArray<VoxelMaterialDefinition> ores, int mission, string key, Vector3D center)
     {
         try
         {
@@ -400,12 +417,12 @@ internal static class ServerScout
             Log.Write($"Scan {key}: {deposits.Count} deposit(s) -> {merged.Count} marker(s): " +
                       string.Join(", ", merged.GroupBy(f => f.Ore).Select(g => $"{g.Key} x{g.Count()}")) +
                       (merged.Count > 0 ? $" (first {Vector3D.Distance(merged[0].Position, center):0} m from centre)" : ""));
-            ScanResults.Enqueue((key, merged, null));
+            ScanResults.Enqueue((mission, key, merged, null));
         }
         catch (Exception ex)
         {
             Log.Write($"Scan {key} failed: {ex}");
-            ScanResults.Enqueue((key, null, ex.Message));
+            ScanResults.Enqueue((mission, key, null, ex.Message));
         }
     }
 

@@ -153,6 +153,12 @@ internal sealed class ScoutMission
                     if (_park is Vector3D spot)
                         _travelDeadline = Math.Max(_travelDeadline, now + 300 + 4 * Vector3D.Distance(ship.Position, spot) / Math.Max(1, s.CruiseSpeed));
                 }
+                if (_nav.GaveUp && Visited == 0 && Vector3D.Distance(ship.Position, Home) < 10)
+                {
+                    cmd = FlightController.Hold(ship);
+                    Stop("can't get away from the start - is it locked to something or boxed in?");
+                    break;
+                }
                 if (_park is not Vector3D park || _nav.GaveUp || now > _travelDeadline)
                 {
                     cmd = FlightController.Hold(ship);
