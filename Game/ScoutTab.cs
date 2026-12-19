@@ -52,12 +52,14 @@ internal static class ScoutTab
     }
 }
 
-/// <summary>The tab's content: the Scout Core's parameters, the buttons, and live status.</summary>
+/// <summary>The tab's content: the scouts' parameters, buttons for this ship and for all scouts, and live status.</summary>
 internal sealed class ScoutTabView : UserControl
 {
     private static readonly string[] Swatches = { "#FFB000", "#FF4040", "#40FF60", "#40C0FF", "#C060FF", "#FFFFFF", "#FF80C0", "#FFFF40" };
 
     private readonly Entity _grid;
+    private readonly TextBlock _notice = Text("", 14, FontWeight.SemiBold, wrap: true);
+    private readonly TextBlock _fleet = Text("", 14);
     private readonly TextBlock _headline = Text("", 20, FontWeight.SemiBold);
     private readonly TextBlock _detail = Text("", 14);
     private readonly TextBlock _ship = Text("", 14);
@@ -66,7 +68,7 @@ internal sealed class ScoutTabView : UserControl
     private readonly TextBox _prefix, _color;
     private readonly CheckBox _damage;
     private readonly Border _colorPreview;
-    private readonly Button _start, _home, _stop;
+    private readonly Button _start, _home, _stop, _startAll, _homeAll, _stopAll;
     private readonly DispatcherTimer _timer;
     private DateTime _dirtySince = DateTime.MaxValue;
     private bool _loading = true;
@@ -103,15 +105,19 @@ internal sealed class ScoutTabView : UserControl
         swatchRow.Children.Add(_color);
         swatchRow.Children.Add(_colorPreview);
 
-        _start = MakeButton("Start survey", () => Send(ScoutCommandKind.Start));
-        _home = MakeButton("Return home", () => Send(ScoutCommandKind.ReturnHome));
-        _stop = MakeButton("Stop (hold here)", () => Send(ScoutCommandKind.Stop));
+        _start = MakeButton("Start survey", () => Send(ScoutCommandKind.Start, _grid));
+        _home = MakeButton("Return home", () => Send(ScoutCommandKind.ReturnHome, _grid));
+        _stop = MakeButton("Stop (hold here)", () => Send(ScoutCommandKind.Stop, _grid));
+        _startAll = MakeButton("Start all nearby", () => Send(ScoutCommandKind.StartAll, _grid));
+        _homeAll = MakeButton("All return home", () => Send(ScoutCommandKind.ReturnHome, null));
+        _stopAll = MakeButton("Stop all", () => Send(ScoutCommandKind.Stop, null));
 
         var panel = new StackPanel { Margin = new Thickness(28, 20), Spacing = 10, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
         panel.Children.Add(Text("MINING SCOUT", 24, FontWeight.Bold));
         panel.Children.Add(Text("The Scout Core flies the ship, and the Ore Detector finds the ore; the ship needs both. Press Start and it flies to every asteroid " +
                                 "within range of where it is now, geotags the ore, then comes back here - early if fuel runs " +
-                                "low or it takes damage.", 14, wrap: true));
+                                "low or it takes damage. Several scouts share the work: each takes its own direction, and no two " +
+                                "visit the same asteroid. The settings below are for all of them.", 14, wrap: true));
         panel.Children.Add(_ship);
         panel.Children.Add(Section("Search range"));
         panel.Children.Add(Row(_range, _rangeLabel));
@@ -123,15 +129,15 @@ internal sealed class ScoutTabView : UserControl
         panel.Children.Add(_damage);
         panel.Children.Add(Section("Flight"));
         panel.Children.Add(Row(_speed, _speedLabel));
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        buttons.Children.Add(_start);
-        buttons.Children.Add(_home);
-        buttons.Children.Add(_stop);
-        panel.Children.Add(buttons);
-        panel.Children.Add(new Border { Height = 8 });
+        panel.Children.Add(Section("This ship"));
+        panel.Children.Add(Buttons(_start, _home, _stop));
+        panel.Children.Add(_notice);
         panel.Children.Add(_headline);
         panel.Children.Add(_detail);
-        panel.Children.Add(Text($"While it flies: {ScoutHud.HomeKeyLabel} = return home, {ScoutHud.StopKeyLabel} = stop and hold position.", 13, wrap: true));
+        panel.Children.Add(Section("All scouts"));
+        panel.Children.Add(Buttons(_startAll, _homeAll, _stopAll));
+        panel.Children.Add(_fleet);
+        panel.Children.Add(Text($"While scouts are out: {ScoutHud.HomeKeyLabel} = all return home, {ScoutHud.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
 
         Content = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
@@ -153,10 +159,10 @@ internal sealed class ScoutTabView : UserControl
         UpdateLabels();
     }
 
-    private void Send(ScoutCommandKind kind)
+    private void Send(ScoutCommandKind kind, Entity? grid)
     {
         SaveIfDirty(force: true);
-        ScoutBus.UiCommands.Enqueue((kind, kind == ScoutCommandKind.Start ? _grid : null));
+        ScoutBus.UiCommands.Enqueue((kind, grid));
     }
 
     private void Changed()
@@ -195,19 +201,39 @@ internal sealed class ScoutTabView : UserControl
     private void Refresh()
     {
         SaveIfDirty(force: false);
-        var st = ScoutBus.Status;
-        _headline.Text = st.Phase == ScoutPhase.Idle && st.Headline == "Idle" ? "Ready" : st.Headline;
-        var parts = new List<string>();
-        if (st.Detail.Length > 0)
-            parts.Add(st.Detail);
-        if (st.Phase != ScoutPhase.Idle)
-            parts.Add($"Surveyed {st.Surveyed} of {st.Known} asteroid(s) in range, ore markers: {st.MarkerCount}" +
-                      (double.IsNaN(st.FuelPercent) ? "" : $", fuel {st.FuelPercent:0}%"));
-        _detail.Text = string.Join("\n", parts);
-        _ship.Text = ScoutBus.ViewedGridInfo;
-        _start.IsEnabled = !st.Flying;
-        _home.IsEnabled = st.Flying && st.Phase != ScoutPhase.Returning;
-        _stop.IsEnabled = st.Flying;
+        var fleet = ScoutBus.Fleet;
+        var viewed = ScoutBus.Viewed;
+        if (!ReferenceEquals(viewed.Grid, _grid))
+            viewed = ViewedShip.None;
+        _ship.Text = viewed.Info;
+
+        var me = viewed.Scout > 0 ? fleet.Scouts.FirstOrDefault(s => s.Number == viewed.Scout) : null;
+        _headline.Text = me == null ? "Ready" : fleet.Scouts.Count > 1 ? $"Scout {me.Number}: {me.Headline}" : me.Headline;
+        _detail.Text = me == null ? "" : $"{me.Detail}\nSurveyed {me.Surveyed} of {me.Share} asteroid(s), ore markers: {me.MarkerCount}" +
+                                         (double.IsNaN(me.FuelPercent) ? "" : $", fuel {me.FuelPercent:0}%");
+        bool flying = me is { Flying: true };
+        _start.IsEnabled = !flying;
+        _home.IsEnabled = flying && me!.Phase != ScoutPhase.Returning;
+        _stop.IsEnabled = flying;
+
+        var notice = ScoutBus.Notice;
+        _notice.Text = notice.Text;
+        _notice.IsVisible = notice.Text.Length > 0 && (DateTime.UtcNow - notice.At).TotalSeconds < 30;
+
+        ((TextBlock)_startAll.Content!).Text = $"Start all nearby ({viewed.ReadyNearby})";
+        _startAll.IsEnabled = viewed.ReadyNearby > 0;
+        _homeAll.IsEnabled = fleet.Scouts.Any(s => s.Flying && s.Phase != ScoutPhase.Returning);
+        _stopAll.IsEnabled = fleet.Flying > 0;
+        _fleet.Text = fleet.Scouts.Count == 0 ? $"No scouts out. {viewed.ReadyNearby} ready within {ScoutBus.FleetRange:0} m."
+            : $"{fleet.Flying} of {fleet.Scouts.Count} out - surveyed {fleet.Surveyed} of {fleet.InRange} asteroid(s), ore markers: {fleet.MarkerCount}\n" +
+              string.Join("\n", fleet.Scouts.Select(ScoutHud.Line));
+    }
+
+    private static StackPanel Buttons(params Button[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        row.Children.AddRange(buttons);
+        return row;
     }
 
     private static double Snap(double v, double step) => Math.Round(v / step) * step;

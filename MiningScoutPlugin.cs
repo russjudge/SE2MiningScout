@@ -13,8 +13,9 @@ namespace SE2MiningScout;
 /// Scout Core have, the player sets a range, marker prefix/colour and fuel threshold and presses Start. The server tick then flies
 /// the ship (the same control input a pilot gives, so thrusters/gyros/fuel are real) to every asteroid
 /// in range, scans each with the game's ore-deposit query, and the client places GPS markers. It flies
-/// home when everything is surveyed, fuel is low or the ship is damaged. Logic lives in ScoutMission /
-/// FlightController (plain data); Game\ holds the hooks and every game read/write.
+/// home when everything is surveyed, fuel is low or the ship is damaged. Several ships can be out at once: they
+/// share the asteroids (SurveyBoard) and give way to each other (Traffic). Logic lives in ScoutMission /
+/// Navigator / FlightController (plain data); Game\ holds the hooks and every game read/write.
 ///
 /// Layout (keeps game updates cheap - see the skill's "Surviving game updates"):
 ///   Game\      the ONLY code that touches the game: feature declarations + hooks (Game\Hooks.cs)

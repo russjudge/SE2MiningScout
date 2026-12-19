@@ -4,10 +4,11 @@ using SE2Core;
 namespace SE2MiningScout;
 
 /// <summary>
-/// The scout's brain, on plain data. Runs on the server tick: each tick it gets the ship state, the
-/// asteroids the client can see, fuel and damage, and returns the stick input for that tick. Ore scanning
-/// is a handshake: while <see cref="ScanRequest"/> is set the Game\ side queries the asteroid and reports
-/// back through <see cref="ScanFinished"/>.
+/// One scout's brain, on plain data. Runs on the server tick: each tick it gets the ship state, what is
+/// around it, fuel and damage, and returns the stick input for that tick. Which asteroid it does next comes
+/// from the <see cref="SurveyBoard"/> it shares with the other scouts. Ore scanning is a handshake: while
+/// <see cref="ScanRequest"/> is set the Game\ side queries the asteroid and reports back through
+/// <see cref="ScanFinished"/>.
 /// </summary>
 internal sealed class ScoutMission
 {
@@ -16,9 +17,11 @@ internal sealed class ScoutMission
     private const double MeasureSeconds = 20;     // ... or this long if their sizes aren't in yet
     private const double ScanTimeoutSeconds = 30;
 
-    private readonly Navigator _nav = new();
-    private readonly Dictionary<string, AsteroidInfo> _known = new();
-    private readonly HashSet<string> _surveyed = new();
+    private const double LaunchSeconds = 0.5;     // scouts started together leave this long after each other
+
+    private readonly SurveyBoard _board;
+    private readonly Navigator _nav;
+    private readonly HashSet<string> _surveyed = new();  // by this scout
     private readonly HashSet<string> _skipped = new();   // couldn't get there, or the scan didn't work
     private Vector3D? _park;                             // where to stop for the current asteroid
     private (string Key, Vector3D Center, double Radius, int Blocks) _parkFor;
@@ -26,21 +29,34 @@ internal sealed class ScoutMission
     private bool _homeChecked;
     private Vector3D? _homeGate;                         // way in and out, if the ship started in a tight spot
     private Vector3D _homeAhead;                         // which way it was facing there
-    private List<AsteroidInfo> _inRange = new();
     private string? _targetKey;
+    private bool _nothingLeft;                           // going home because the work is done, not because it has to
+    private double _nextWorkCheck;
+    private double? _restedSince;                        // at rest close to the start point
     private bool _scanRequested;
     private double _phaseStart;
     private string _reason = "";
     private int _markers, _alreadyMarked;
 
+    public ScoutMission(int number, SurveyBoard board)
+    {
+        Number = number;
+        _board = board;
+        _nav = new Navigator { Number = number };
+    }
+
+    /// <summary>1 for the first scout, and so on. Lower numbers have right of way.</summary>
+    public int Number { get; }
     public ScoutPhase Phase { get; private set; } = ScoutPhase.Idle;
     public Vector3D Home { get; private set; }
     public string GridName { get; private set; } = "";
     public bool Flying => Phase is ScoutPhase.Searching or ScoutPhase.Travelling or ScoutPhase.Scanning or ScoutPhase.Returning;
 
     /// <summary>Set while the current asteroid needs an ore scan that hasn't been started.</summary>
-    public AsteroidInfo? ScanRequest =>
-        Phase == ScoutPhase.Scanning && !_scanRequested && _targetKey != null && _known.TryGetValue(_targetKey, out var a) ? a : null;
+    public AsteroidInfo? ScanRequest => Phase == ScoutPhase.Scanning && !_scanRequested ? _board.Find(_targetKey) : null;
+
+    /// <summary>This scout as the others need to know it, since its last tick.</summary>
+    public ScoutTrack Track { get; private set; }
 
     public string Headline { get; private set; } = "Idle";
     public string Detail { get; private set; } = "";
@@ -49,30 +65,31 @@ internal sealed class ScoutMission
     public string NavDebug => Phase is ScoutPhase.Travelling or ScoutPhase.Returning ? _nav.Debug : "-";
     private int Visited => _surveyed.Count + _skipped.Count;
     private string Tally => $"{_surveyed.Count} asteroid(s) surveyed, {_markers} new ore marker(s)" + (_alreadyMarked > 0 ? $", {_alreadyMarked} already marked" : "") + (_skipped.Count > 0 ? $", {_skipped.Count} skipped" : "");
-    public int KnownInRange { get; private set; }
+    /// <summary>Asteroids this scout has done or will do.</summary>
+    public int Share => Visited + _board.Left(Number);
     public int Markers => _markers;
     public int AlreadyMarked => _alreadyMarked;
 
-    public void Start(in ShipState ship, string gridName, double now)
+    /// <summary>Once, when the ship sets off. A new flight gets a new mission.</summary>
+    public void Start(in ShipState ship, string gridName, double radius, double now)
     {
-        _known.Clear();
-        _surveyed.Clear();
-        _skipped.Clear();
-        _targetKey = null;
-        _markers = _alreadyMarked = 0;
-        _reason = "";
         Home = ship.Position;
         _homeAhead = (Vector3D)Vector3.Transform(new Vector3(0, 0, -1), ship.Orientation);
-        _homeGate = null;
-        _homeChecked = false;
         GridName = gridName;
+        _board.Join(Number, Home);
         Enter(ScoutPhase.Searching, now);
+        Report(ship, radius);
     }
 
+    /// <summary>Its own share goes to the other scouts.</summary>
     public void ReturnHome(string reason, double now)
     {
-        if (!Flying || Phase == ScoutPhase.Returning)
+        if (!Flying || (Phase == ScoutPhase.Returning && !_nothingLeft))
             return;
+        _nothingLeft = false;
+        _board.Leave(Number);
+        if (Phase == ScoutPhase.Returning)
+            return; // on its way already, but now it won't turn round for more work
         _reason = reason;
         _targetKey = null;
         Enter(ScoutPhase.Returning, now);
@@ -80,6 +97,7 @@ internal sealed class ScoutMission
 
     public void Stop(string reason)
     {
+        _board.Leave(Number);
         _reason = reason;
         Phase = ScoutPhase.Stopped;
         Headline = "Stopped";
@@ -92,16 +110,20 @@ internal sealed class ScoutMission
     {
         // Count the result even if the scout was told to go home mid-scan (the ore is marked anyway).
         if (error != null)
+        {
             _skipped.Add(key);
+            _board.Skip(Number, key);
+        }
         else
         {
             _surveyed.Add(key);
             _skipped.Remove(key); // it had timed out, but the result came in after all
+            _board.Done(Number, key);
         }
         if (Phase != ScoutPhase.Scanning || key != _targetKey)
             return;
         Detail = error != null ? $"Scan failed: {error}" : $"{found} ore deposit(s) at that asteroid";
-        NextTarget(now);
+        NextTarget(now, Track.Position);
     }
 
     /// <summary>The client's answer, a moment after a scan: how many of the finds needed a new marker.</summary>
@@ -111,16 +133,27 @@ internal sealed class ScoutMission
         _alreadyMarked += already;
     }
 
-    public FlightCommand Tick(in ShipState ship, double now, ScoutSettings s, IReadOnlyList<AsteroidInfo> streamed,
-                              double fuelPercent, string? damage, Surroundings around)
+    public FlightCommand Tick(in ShipState ship, double now, ScoutSettings s, double fuelPercent, string? damage, Surroundings around)
     {
-        foreach (var a in streamed)
-            _known[a.Key] = a;
-        var inRange = _known.Values.Where(a => Vector3D.Distance(a.Center, Home) <= s.RangeMeters).ToList();
-        _inRange = inRange;
-        KnownInRange = inRange.Count;
+        var cmd = Decide(ship, now, s, fuelPercent, damage, around);
+        Report(ship, around.ShipRadius);
+        return cmd;
+    }
 
-        if (Phase is ScoutPhase.Searching or ScoutPhase.Travelling or ScoutPhase.Scanning)
+    /// <summary>Tells the other scouts where it is and where it is going.</summary>
+    private void Report(in ShipState ship, double radius)
+    {
+        double speed = ship.Velocity.Length();
+        bool parked = speed < 1.5;
+        var lane = Phase is ScoutPhase.Travelling or ScoutPhase.Returning ? _nav.Lane : default;
+        Track = new ScoutTrack(Number, ship.Position, radius, parked ? Vector3D.Zero : (Vector3D)ship.Velocity / speed,
+            parked ? 0 : Navigator.StopLength(ship), lane.Dir, lane.Length, Home);
+        _board.MovedTo(Number, ship.Position);
+    }
+
+    private FlightCommand Decide(in ShipState ship, double now, ScoutSettings s, double fuelPercent, string? damage, Surroundings around)
+    {
+        if (Phase is ScoutPhase.Searching or ScoutPhase.Travelling or ScoutPhase.Scanning || (Phase == ScoutPhase.Returning && _nothingLeft))
         {
             if (!double.IsNaN(fuelPercent) && fuelPercent < s.ReturnFuelPercent)
                 ReturnHome($"fuel low, {fuelPercent:0}%", now);
@@ -129,10 +162,18 @@ internal sealed class ScoutMission
         }
 
         // Everything known is an obstacle, not just the asteroids being surveyed.
-        var solid = new List<Obstacle>(_known.Count + around.Others.Count);
-        foreach (var a in _known.Values)
+        var solid = new List<Obstacle>(_board.Known.Count + around.Others.Count + 2 * around.Scouts.Count);
+        foreach (var a in _board.Known)
             solid.Add(new Obstacle(a.Key, a.Center, a.Radius));
-        solid.AddRange(around.Others.Where(o => !_known.ContainsKey(o.Key)));
+        solid.AddRange(around.Others.Where(o => _board.Find(o.Key) == null));
+        // Scouts on the move are gone by the time it gets there: those are up to the right-of-way rules.
+        // Their landing spots stay reserved, or the way home could lead right over a scout that is back already.
+        foreach (var t in around.Scouts)
+        {
+            solid.Add(new Obstacle($"home{t.Number}", t.Home, t.Radius));
+            if (t.Parked && Vector3D.Distance(t.Position, t.Home) > 1)
+                solid.Add(new Obstacle($"scout{t.Number}", t.Position, t.Radius));
+        }
         var obstacles = _nav.WithBlockedSpots(solid, now);
         var room = new Clearance(around.ShipRadius);
 
@@ -142,18 +183,18 @@ internal sealed class ScoutMission
             case ScoutPhase.Searching:
                 cmd = FlightController.Hold(ship);
                 Headline = "Looking for asteroids";
-                Detail = $"{inRange.Count} within {s.RangeMeters:0} m so far";
+                Detail = $"{_board.Known.Count(a => Vector3D.Distance(a.Center, Home) <= s.RangeMeters)} within {s.RangeMeters:0} m so far";
                 // Planning needs the rocks' real sizes; that normally takes well under the search time.
-                if (now - _phaseStart > (streamed.All(a => a.Measured) ? SearchSeconds : MeasureSeconds))
+                if (now - _phaseStart > (_board.Known.All(a => a.Measured) ? SearchSeconds : MeasureSeconds) + LaunchSeconds * (Number - 1))
                 {
                     FindHomeGate(solid, room, around);
-                    NextTarget(now, inRange, ship.Position);
+                    NextTarget(now, ship.Position);
                 }
                 break;
 
             case ScoutPhase.Travelling:
             {
-                var rock = _known[_targetKey!];
+                var rock = _board.Find(_targetKey)!.Value;
                 // Stay put unless the asteroid turned out different or the last spot couldn't be reached.
                 var wanted = (rock.Key, rock.Center, rock.Radius, _nav.Blocks);
                 if (_park == null || wanted != _parkFor)
@@ -172,14 +213,14 @@ internal sealed class ScoutMission
                 if (_park is not Vector3D park || _nav.GaveUp || now > _travelDeadline)
                 {
                     cmd = FlightController.Hold(ship);
-                    _skipped.Add(rock.Key);
-                    Log.Write($"Skipping asteroid {rock.Key}: {(_park == null ? "nowhere clear to park" : _nav.GaveUp ? "no way through" : "took too long")} ({_nav.Debug}).");
-                    NextTarget(now, inRange, ship.Position);
+                    Skip(rock.Key);
+                    Log.Write($"Scout {Number}: skipping asteroid {rock.Key}: {(_park == null ? "nowhere clear to park" : _nav.GaveUp ? "no way through" : "took too long")} ({_nav.Debug}).");
+                    NextTarget(now, ship.Position);
                     break;
                 }
                 cmd = _nav.Steer(ship, new Destination(park, 5, Face: rock.Center), s.CruiseSpeed, obstacles, around, now);
                 double parkDist = Vector3D.Distance(ship.Position, park);
-                Headline = $"Flying to asteroid {Visited + 1} of {Math.Max(inRange.Count, Visited + 1)}";
+                Headline = $"Flying to asteroid {Visited + 1} of {Share}";
                 Detail = WithNote($"{Math.Max(parkDist, _nav.DistanceLeft):0} m, {cmd.Speed:0} m/s");
                 if (parkDist < 40 && cmd.Speed < 3)
                     Enter(ScoutPhase.Scanning, now);
@@ -188,16 +229,16 @@ internal sealed class ScoutMission
 
             case ScoutPhase.Scanning:
             {
-                var rock = _known[_targetKey!];
+                var rock = _board.Find(_targetKey)!.Value;
                 // Brake to a stop and keep the nose on the rock while the scan runs.
                 cmd = FlightController.Fly(ship, ship.Position, rock.Center, 0, 0, 0);
-                Headline = $"Scanning asteroid {Visited + 1} of {Math.Max(inRange.Count, Visited + 1)}";
+                Headline = $"Scanning asteroid {Visited + 1} of {Share}";
                 Detail = "Looking for ore...";
                 if (now - _phaseStart > ScanTimeoutSeconds)
                 {
-                    _skipped.Add(rock.Key);
+                    Skip(rock.Key);
                     Detail = "Scan timed out, moving on";
-                    NextTarget(now, inRange, ship.Position);
+                    NextTarget(now, ship.Position);
                 }
                 break;
             }
@@ -206,9 +247,23 @@ internal sealed class ScoutMission
             {
                 FindHomeGate(solid, room, around);
                 double homeDist = Vector3D.Distance(ship.Position, Home);
-                if (homeDist < 15 && ship.Velocity.Length() < 1)
+                if (_nothingLeft && now >= _nextWorkCheck)
+                {
+                    // Another scout had to leave its share, or more asteroids came into view.
+                    _nextWorkCheck = now + 2;
+                    if (_board.HasWork(Number))
+                    {
+                        NextTarget(now, ship.Position);
+                        cmd = FlightController.Hold(ship);
+                        break;
+                    }
+                }
+                // Right on the spot, as other scouts may be parked beside it; or as near as it can get.
+                _restedSince = homeDist < 15 && ship.Velocity.Length() < 1 ? _restedSince ?? now : null;
+                if (_restedSince != null && (homeDist < 3 || now - _restedSince > 5))
                 {
                     cmd = FlightController.Hold(ship);
+                    _board.Leave(Number);
                     Phase = ScoutPhase.Home;
                     Headline = "Back at start";
                     Detail = $"{Tally} - {_reason}";
@@ -247,36 +302,30 @@ internal sealed class ScoutMission
         if (RoutePlanner.InTightSpot(Home, solid, room))
             _homeGate = RoutePlanner.WayOut(Home, solid, room, around.Probe);
     }
-    private void NextTarget(double now) => NextTarget(now, null, null);
 
-    private void NextTarget(double now, List<AsteroidInfo>? inRange, Vector3D? from)
+    private void Skip(string key)
+    {
+        _skipped.Add(key);
+        _board.Skip(Number, key);
+    }
+
+    private void NextTarget(double now, Vector3D from)
     {
         _scanRequested = false;
-        inRange ??= _inRange;
-        Vector3D origin = from ?? (_targetKey != null && _known.TryGetValue(_targetKey, out var cur) ? cur.Center : Home);
-        AsteroidInfo? best = null;
-        double bestDist = double.MaxValue;
-        foreach (var a in inRange)
-        {
-            if (_surveyed.Contains(a.Key) || _skipped.Contains(a.Key))
-                continue;
-            double d = Vector3D.Distance(origin, a.Center);
-            if (d < bestDist)
-            {
-                bestDist = d;
-                best = a;
-            }
-        }
-        if (best is AsteroidInfo next)
+        if (_board.Next(Number, from) is AsteroidInfo next)
         {
             _targetKey = next.Key;
+            _nothingLeft = false;
             Enter(ScoutPhase.Travelling, now);
             return;
         }
         _targetKey = null;
-        _reason = Visited == 0 ? "no asteroids within range"
+        _nothingLeft = true;
+        _nextWorkCheck = now + 2;
+        _reason = _board.InRangeCount == 0 ? "no asteroids within range"
+            : _board.SurveyedCount >= _board.InRangeCount ? $"all {_board.InRangeCount} asteroid(s) in range surveyed"
             : _skipped.Count > 0 ? $"no asteroids left that it can reach ({_skipped.Count} skipped)"
-            : $"all {_surveyed.Count} asteroid(s) in range surveyed";
+            : "the other scouts are doing the rest";
         Enter(ScoutPhase.Returning, now);
     }
 
@@ -285,6 +334,7 @@ internal sealed class ScoutMission
         Phase = phase;
         _phaseStart = now;
         _nav.Reset();
+        _restedSince = null;
         _park = null;
         _travelDeadline = 0;
         if (phase == ScoutPhase.Scanning)

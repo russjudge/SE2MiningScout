@@ -48,7 +48,9 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
 
     /// <summary>Metres from the ship's position to its furthest corner (all its connected grids).</summary>
     public double ShipRadius { get; private set; } = 10;
-    /// <summary>Other ships and stations, and the asteroids the server has loaded near the ship.</summary>
+    /// <summary>The ship and every grid attached to it.</summary>
+    public IReadOnlyCollection<Entity> Own => _ownEntities;
+    /// <summary>Other ships and stations, and the asteroids the server has loaded (near any ship).</summary>
     public IReadOnlyList<Obstacle> Others { get; private set; } = Array.Empty<Obstacle>();
     public string Summary => $"radius {ShipRadius:0.0} m, {_own.Count} grid(s), {_otherGrids} other ship(s)/station(s) and {_rocks.Count} asteroid(s) near";
 
@@ -63,8 +65,10 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
     public bool AttachedToStation => _ownEntities.Any(e => e.Components.OfType<GridPhysicsComponent>().Any(p => p.GridMotionType == BodyArgs.Motion.Static));
 
     /// <summary>Once a second: the ship's size, what else is around.</summary>
-    public void Refresh()
+    /// <param name="scouts">Scouts that are flying. They aren't listed in <see cref="Others"/>: the mission knows them.</param>
+    public void Refresh(IEnumerable<ScoutShip> scouts)
     {
+        var flying = scouts.SelectMany(s => s.Grids).ToHashSet();
         WorldTransform wt = _ship.Data.GetWorldTransform();
         _own.Clear();
         _ownEntities.Clear();
@@ -96,7 +100,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         var others = new List<Obstacle>();
         foreach (var e in _server.GetEntitiesOfType<CubeGridComponent>())
         {
-            if (_ownEntities.Contains(e) || !e.Data.TryGet<BoundingBoxData>(out var bb))
+            if (_ownEntities.Contains(e) || flying.Contains(e) || !e.Data.TryGet<BoundingBoxData>(out var bb))
                 continue;
             Vector3 half = (bb.BoundingBox.Max - bb.BoundingBox.Min) * 0.5f;
             Vector3D center = WorldTransform.Transform((Vector3D)(bb.BoundingBox.Min + half), e.Data.GetWorldTransform());

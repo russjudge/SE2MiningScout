@@ -4,8 +4,9 @@ namespace SE2MiningScout;
 
 /// <summary>What is around the ship this tick, read by the Game\ side.</summary>
 /// <param name="ShipRadius">Metres from the ship's position to its furthest corner.</param>
-/// <param name="Others">Other ships and stations, as spheres.</param>
-internal readonly record struct Surroundings(double ShipRadius, IReadOnlyList<Obstacle> Others, ISpaceProbe Probe);
+/// <param name="Others">Other ships and stations, as spheres. Not the scouts that are flying.</param>
+/// <param name="Scouts">The other scouts that are flying.</param>
+internal readonly record struct Surroundings(double ShipRadius, IReadOnlyList<Obstacle> Others, ISpaceProbe Probe, IReadOnlyList<ScoutTrack> Scouts);
 
 /// <summary>Where to go and how to arrive.</summary>
 /// <param name="Gate">Known good approach point if the destination is in a tight spot.</param>
@@ -13,11 +14,12 @@ internal readonly record struct Surroundings(double ShipRadius, IReadOnlyList<Ob
 internal readonly record struct Destination(Vector3D Point, double StopDistance, Vector3D? Gate = null, Vector3D? Face = null);
 
 /// <summary>
-/// Collision avoidance, in three layers:
+/// Collision avoidance, in four layers:
 ///  1. a planned route round every known asteroid, ship and station (<see cref="RoutePlanner"/>);
 ///  2. a look-ahead that sweeps the ship through the real world ten times a second, both where it wants to go
 ///     and where it is actually drifting, and never allows more speed than it can brake off in that distance;
-///  3. if it is still blocked or stuck, it marks the spot as an obstacle for a while and plans again.
+///  3. right of way between scouts (<see cref="Traffic"/>);
+///  4. if it is still blocked or stuck, it marks the spot as an obstacle for a while and plans again.
 /// </summary>
 internal sealed class Navigator
 {
@@ -32,19 +34,26 @@ internal sealed class Navigator
     private const double AvoidSpotSeconds = 90;   // how long a blocked spot is remembered
     private const int MaxTries = 7;               // blocked this often without getting anywhere: give up
     private const int MaxTriesInAll = 30;
+    private const double WaitForScoutSeconds = 20;  // give way this long, then look for another way
 
     private readonly List<(Obstacle Spot, double Until)> _spots = new();
     private List<Waypoint> _route = new();
     private Vector3D _goal;
     private int _leg;
     private double _nextPlan, _nextLook;
-    private double _blockedFor, _stuckFor, _lastNow;
+    private double _blockedFor, _stuckFor, _waitedFor, _lastNow;
     private double _capAhead = double.MaxValue, _capDrift = double.MaxValue;
     private double _clearAhead;
     private string? _ahead;
     private Vector3D _lastBlockedAt;
     private int _triesInAll;
     private string? _planFailure;
+    private static double _lastPlan = -1;         // when any scout last planned (they all fly on the same thread)
+
+    /// <summary>The scout's number: it gives way to lower ones.</summary>
+    public required int Number { get; init; }
+    /// <summary>Which way it wants to go and how far, so the others can keep clear; length 0 if nowhere.</summary>
+    public (Vector3D Dir, double Length) Lane { get; private set; }
 
     /// <summary>Times it was blocked since it last made real headway.</summary>
     public int Tries { get; private set; }
@@ -59,6 +68,7 @@ internal sealed class Navigator
     public string Debug =>
         $"leg {Math.Min(_leg + 1, _route.Count)}/{_route.Count}, ahead {(_capAhead == double.MaxValue ? "clear" : $"{_ahead} in {_clearAhead:0} m, max {_capAhead:0.0} m/s")}" +
         (_capDrift == double.MaxValue ? "" : $", drifting at something (max {_capDrift:0.0} m/s)") +
+        (_waitedFor > 0 ? $", gave way for {_waitedFor:0} s" : "") +
         (_triesInAll > 0 ? $", blocked {_triesInAll}x" : "") + (_route.Count == 0 && _planFailure != null ? $", no route: {_planFailure}" : "");
 
     /// <summary>Forget the route and the blocked spots (new destination).</summary>
@@ -69,8 +79,9 @@ internal sealed class Navigator
         _leg = 0;
         Tries = 0;
         _triesInAll = 0;
-        _blockedFor = _stuckFor = 0;
+        _blockedFor = _stuckFor = _waitedFor = 0;
         _nextPlan = _nextLook = 0;
+        Lane = default;
         _capAhead = _capDrift = double.MaxValue;
         Note = "";
         _planFailure = null;
@@ -94,6 +105,7 @@ internal sealed class Navigator
         var room = new Clearance(around.ShipRadius);
         Vector3D pos = ship.Position;
         double speed = ship.Velocity.Length();
+        Lane = default;
         if (Tries > 0 && Vector3D.Distance(pos, _lastBlockedAt) > 150)
             Tries = 0; // got away from it
 
@@ -108,10 +120,13 @@ internal sealed class Navigator
         // Nor is a route that still works replaced: an equally good one the other way round would make it dither.
         if (_route.Count > 0 && now >= _nextPlan && !tight && StillClear(pos, obstacles, room))
             _nextPlan = now + PlanSeconds;
-        if (_route.Count == 0 || (now >= _nextPlan && !tight))
+        // A plan can take a good part of a tick, so only one scout makes one per tick.
+        bool plan = now >= _nextPlan && !tight && now != _lastPlan;
+        if (_route.Count == 0 && !plan)
+            return Wait(ship, pos);
+        if (plan)
         {
-            if (_route.Count == 0 && now < _nextPlan)
-                return Wait(ship, pos);
+            _lastPlan = now;
             _nextPlan = now + PlanSeconds;
             var route = RoutePlanner.Plan(pos, to.Point, to.Gate, obstacles, room, around.Probe);
             _leg = 0;
@@ -143,8 +158,25 @@ internal sealed class Navigator
 
         if (now >= _nextLook && dist > 0.01)
         {
-            _nextLook = now + LookSeconds;
+            // After a new plan, scouts fall into step by their number, so they don't all look in the same tick.
+            _nextLook = now + (_nextLook > 0 ? LookSeconds : LookSeconds * (1 - Number % 6 / 6.0));
             LookAhead(ship, dir, dist, top, speed, tight, last, around.Probe);
+        }
+
+        // Other scouts: how far it can go before it gets in the way of one, where it wants to go and where it is drifting.
+        Lane = (dir, Math.Min(dist, StopLength(ship) + speed * 3 + 60));
+        double stopFor = double.MaxValue;
+        int waitFor = 0;
+        double clearTraffic = around.Scouts.Count == 0 ? double.MaxValue
+            : Traffic.Clear(pos, dir, around.ShipRadius, Number, around.Scouts, tight, out waitFor);
+        double giveWay = SpeedFor(clearTraffic, FlightController.BrakeAccel(ship, dir), speed);
+        if (around.Scouts.Count > 0 && speed > 0.7)
+        {
+            Vector3D drift = (Vector3D)ship.Velocity / speed;
+            double ahead = Traffic.Clear(pos, drift, around.ShipRadius, Number, around.Scouts, tight, out int crossing);
+            stopFor = SpeedFor(ahead, FlightController.BrakeAccel(ship, drift), speed);
+            if (stopFor < giveWay)
+                waitFor = crossing;
         }
 
         // Nose: along the route; held still in a tight spot (turning could scrape); on request for the last stretch.
@@ -157,8 +189,8 @@ internal sealed class Navigator
         // Too fast for what is there: brake in a straight line. Turning while slowing down would swing the
         // ship into whatever is ahead, so only steer toward a blocked direction once slow enough for it.
         bool turning = speed > 0.7 && Vector3D.Dot((Vector3D)ship.Velocity, dir) < 0.985 * speed;
-        bool brake = speed > _capDrift + 0.5 || (turning && speed > _capAhead + 0.5);
-        double limit = Math.Min(top, _capAhead);
+        bool brake = speed > Math.Min(_capDrift, stopFor) + 0.5 || (turning && speed > Math.Min(_capAhead, giveWay) + 0.5);
+        double limit = Math.Min(top, Math.Min(_capAhead, giveWay));
         var cmd = brake
             ? FlightController.Brake(ship, aim)
             : FlightController.Fly(ship, leg.Point, aim, limit, stop, arrive);
@@ -168,16 +200,32 @@ internal sealed class Navigator
         bool stuck = wantsToMove && !blocked && !brake && limit > 1 && speed < 0.4;
         _blockedFor = blocked ? _blockedFor + dt : 0;
         _stuckFor = stuck ? _stuckFor + dt : 0;
+        bool waiting = wantsToMove && speed < 1 && giveWay < 1;
+        _waitedFor = waiting ? _waitedFor + dt : 0;
         if (_blockedFor > BlockedSeconds || _stuckFor > StuckSeconds)
             Blocked(pos, dir, stuck ? 0 : _clearAhead, around.ShipRadius, now);
+        else if (_waitedFor > WaitForScoutSeconds)
+            Blocked(pos, dir, clearTraffic, around.ShipRadius, now);
 
-        Note = brake || limit < top * 0.95 ? $"slowing for {_ahead ?? "something"} {_clearAhead:0} m ahead"
+        Note = waitFor > 0 && Math.Min(giveWay, stopFor) < Math.Min(top * 0.95, _capAhead) ? $"giving way to scout {waitFor}"
+            : brake || limit < top * 0.95 ? $"slowing for {_ahead ?? "something"} {_clearAhead:0} m ahead"
             : Tries > 0 ? "way was blocked, trying another"
             : tight && !last ? "moving clear first"
             : _route.Skip(_leg).Count(w => !w.Exact) > 1 ? "going round an obstacle"
             : "";
         return cmd;
     }
+
+    /// <summary>Metres to come to a stop from the speed it has, with some to spare.</summary>
+    public static double StopLength(in ShipState ship)
+    {
+        double speed = ship.Velocity.Length();
+        return speed < 0.1 ? 0 : speed * speed / (2 * FlightController.BrakeAccel(ship, (Vector3D)ship.Velocity / speed)) * 1.2 + speed * 0.5;
+    }
+
+    /// <summary>The speed from which it can still stop within <paramref name="clear"/> metres.</summary>
+    private static double SpeedFor(double clear, double brake, double speed) =>
+        clear == double.MaxValue ? double.MaxValue : Math.Sqrt(2 * brake * Math.Max(0, clear - speed * 0.2));
 
     private bool StillClear(Vector3D pos, List<Obstacle> obstacles, Clearance room)
     {
@@ -279,7 +327,7 @@ internal sealed class Navigator
         CountTry(pos);
         double size = 25 * Math.Pow(2, Math.Min(Tries - 1, 3));
         _spots.Add((new Obstacle($"blocked{_triesInAll}", pos + dir * (clear + shipRadius + size), size), now + AvoidSpotSeconds));
-        _blockedFor = _stuckFor = 0;
+        _blockedFor = _stuckFor = _waitedFor = 0;
         _route.Clear();
         _nextPlan = 0;
     }

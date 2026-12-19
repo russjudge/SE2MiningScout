@@ -4,6 +4,7 @@ using Keen.Game2.Client.GameSystems.PlayerControl;
 using Keen.Game2.Simulation.GameSystems.GPS;
 using Keen.Game2.Simulation.GameSystems.Player;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.Game2.Simulation.WorldObjects.CubeGrids.Physicss;
 using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Data;
 using Keen.VRage.Core.Game.Systems;
@@ -12,19 +13,21 @@ using Keen.VRage.Library.Definitions;
 using Keen.VRage.Library.Mathematics;
 using Keen.VRage.Library.Utils;
 using Keen.VRage.Multiplayer.NetworkStories;
+using Keen.VRage.Physics.Data;
 using SE2Core;
 
 namespace SE2MiningScout.Game;
 
 /// <summary>
-/// Client scene tick: turns UI commands into server commands (with the ship's position), keeps the
-/// asteroid list fresh while it matters, describes the ship whose terminal is open, and places GPS
-/// markers for ore the server found.
+/// Client scene tick: turns UI commands into server commands (with the ship's position, or its scout
+/// number), keeps the asteroid list fresh while it matters, describes the ship whose terminal is open, and
+/// places GPS markers for ore the server found.
 /// </summary>
 internal static class ClientScout
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
-    private static double _nextAsteroids, _nextDescribe;
+    private static double _nextAsteroids, _nextDescribe, _nextCount;
+    private static int _readyNearby;
     /// <summary>Markers on their way to the server and back, so not in the player's list yet.</summary>
     private static readonly List<(Marker Marker, double Until)> OnTheWay = new();
     private static Session? _session;
@@ -48,7 +51,7 @@ internal static class ClientScout
         while (ScoutBus.UiCommands.TryDequeue(out var c))
             Handle(c.Kind, c.ClientGrid as Entity);
 
-        if (now >= _nextAsteroids && (ScoutBus.Status.Flying || ScoutBus.ViewedGrid != null))
+        if (now >= _nextAsteroids && (ScoutBus.Fleet.Flying > 0 || ScoutBus.ViewedGrid != null))
         {
             var rocks = Asteroids.List(client, measure: true).Select(b => b.Info).ToList();
             ScoutBus.Asteroids = rocks;
@@ -62,8 +65,8 @@ internal static class ClientScout
         }
         if (now >= _nextDescribe && ScoutBus.ViewedGrid is Entity viewed)
         {
-            _nextDescribe = now + 1;
-            try { ScoutBus.ViewedGridInfo = Describe(viewed); }
+            _nextDescribe = now + 0.5;
+            try { ScoutBus.Viewed = Describe(client, viewed, now); }
             catch { ScoutBus.ViewedGrid = null; } // terminal closed on a ship that's gone
         }
 
@@ -73,41 +76,78 @@ internal static class ClientScout
 
     private static void Handle(ScoutCommandKind kind, Entity? gridEntity)
     {
-        if (kind != ScoutCommandKind.Start)
+        var grid = gridEntity?.TryGet<CubeGridComponent>();
+        if (kind is ScoutCommandKind.ReturnHome or ScoutCommandKind.Stop)
         {
-            ScoutBus.ServerCommands.Enqueue((kind, default, ""));
+            int scout = gridEntity == null || grid == null ? 0 : Identify(gridEntity, grid);
+            if (gridEntity != null && scout == 0)
+            {
+                ScoutBus.Tell("This ship isn't out scouting");
+                return;
+            }
+            ScoutBus.ServerCommands.Enqueue(new ScoutCommand(kind, scout));
             return;
         }
-        var grid = gridEntity?.TryGet<CubeGridComponent>();
         if (gridEntity == null || grid == null)
         {
-            ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = "Open the terminal on the ship you want to send" };
+            ScoutBus.Tell("Can't start: open the terminal on the ship you want to send");
             return;
         }
-        if (ScoutParts.Read(grid).Problem is string problem)
+        if (kind == ScoutCommandKind.Start && ScoutParts.Read(grid).Problem is string problem)
         {
-            ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = problem };
+            ScoutBus.Tell($"Can't start: {problem}");
             Log.Write($"Start refused: {problem}.");
             return;
         }
-        string name = grid.DisplayName.ToString();
-        Vector3D pos = gridEntity.Data.GetWorldTransform().Position;
         ScoutBus.Asteroids = Asteroids.List(_session!, measure: true).Select(b => b.Info).ToList();
         _nextAsteroids = 0;
-        ScoutBus.Status = ScoutStatus.Idle with { Phase = ScoutPhase.Searching, Headline = "Starting...", GridName = name };
-        ScoutBus.ServerCommands.Enqueue((ScoutCommandKind.Start, pos, name));
+        ScoutBus.Tell("Starting...");
+        ScoutBus.ServerCommands.Enqueue(new ScoutCommand(kind, 0, gridEntity.Data.GetWorldTransform().Position, grid.DisplayName.ToString()));
     }
 
-    private static string Describe(Entity gridEntity)
+    /// <summary>The ship's scout number, or 0 if it isn't one of the scouts that are flying.</summary>
+    private static int Identify(Entity gridEntity, CubeGridComponent grid) =>
+        ScoutBus.Fleet.Find(grid.DisplayName.ToString(), gridEntity.Data.GetWorldTransform().Position) is { Flying: true } s ? s.Number : 0;
+
+    private static ViewedShip Describe(Session client, Entity gridEntity, double now)
     {
         var grid = gridEntity.TryGet<CubeGridComponent>();
         if (grid == null)
-            return "";
+            return ViewedShip.None;
         var s = ScoutSettingsStore.Current;
         Vector3D pos = gridEntity.Data.GetWorldTransform().Position;
+        if (now >= _nextCount || !ReferenceEquals(ScoutBus.Viewed.Grid, gridEntity))
+        {
+            _nextCount = now + 3;
+            _readyNearby = CountReady(client, pos);
+        }
         int inRange = ScoutBus.Asteroids.Count(a => Vector3D.Distance(a.Center, pos) <= s.RangeMeters);
-        return $"{grid.DisplayName}\n{ScoutParts.Read(grid).Describe()}\nAsteroids within {s.RangeMeters:0} m: {inRange} (of {ScoutBus.Asteroids.Count} the game has loaded nearby)";
+        string info = $"{grid.DisplayName}\n{ScoutParts.Read(grid).Describe()}\n" +
+                      $"Asteroids within {s.RangeMeters:0} m: {inRange} (of {ScoutBus.Asteroids.Count} the game has loaded nearby)";
+        return new ViewedShip(gridEntity, info, ScoutBus.Fleet.Find(grid.DisplayName.ToString(), pos)?.Number ?? 0, _readyNearby);
     }
+
+    /// <summary>Ships near here that "Start all" would send out.</summary>
+    private static int CountReady(Session client, Vector3D near)
+    {
+        int ready = 0;
+        foreach (var e in client.GetEntitiesOfType<CubeGridComponent>())
+        {
+            try
+            {
+                if (Vector3D.Distance(e.Data.GetWorldTransform().Position, near) <= ScoutBus.FleetRange && e.TryGet<CubeGridComponent>() is { } grid &&
+                    ScoutParts.Read(grid).Ready && Identify(e, grid) == 0 && !IsStation(e) && !grid.GetAllGridsInShip().Any(IsStation))
+                    ready++;
+            }
+            catch
+            {
+                // Just being unloaded: not a ship to count on.
+            }
+        }
+        return ready;
+    }
+
+    private static bool IsStation(Entity e) => e.TryGet<GridPhysicsComponent>()?.GridMotionType == BodyArgs.Motion.Static;
 
     /// <summary>Marks the finds the player hasn't got a marker for yet.</summary>
     private static void Geotag(Session client, MarkerBatch batch, double now)
@@ -119,7 +159,7 @@ internal static class ClientScout
         var (add, already) = MarkerRules.Sort(batch.Finds, s.Prefix, existing);
 
         OnTheWay.AddRange(add.Select(m => (m, now + 10)));
-        ScoutBus.MarkerResults.Enqueue(new MarkerResult(batch.Mission, add.Count, already.Count));
+        ScoutBus.MarkerResults.Enqueue(new MarkerResult(batch.Flight, add.Count, already.Count));
         Log.Write($"GPS: {add.Count} marker(s) to add, {already.Count} already marked (checked against {listed.Count} marker(s)), prefix \"{s.Prefix}\", colour {s.ColorHex}." +
                   string.Concat(already.Select(a => $"\n    \"{a.Find.Name}\" is already marked {Vector3D.Distance(a.Find.Position, a.By.Position):0.0} m away")));
         if (add.Count > 0)

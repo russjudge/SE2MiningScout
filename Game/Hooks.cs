@@ -11,15 +11,17 @@ namespace SE2MiningScout.Game;
 /// before patching, then patches only complete features (one ON/OFF log line each).
 ///
 ///   Block      - the Scout Core block, added to the game's world definitions as they load.
-///   Autopilot  - Scene.Tick postfix: server tick flies the ship + scans ore, client tick lists asteroids.
+///   Autopilot  - Scene.Tick postfix: server tick flies the ships + scans ore.
+///   Client     - the same hook on the client's scene: lists asteroids, passes on commands. A feature of its own, so
+///                errors in it can't switch off the autopilot while ships are flying.
 ///   Tab        - "Mining Scout" sub-tab in the terminal of a ship with a Scout Core (settings + Start/Return/Stop).
 ///   Markers    - GPS markers for ore finds (public API, no patch).
-///   Hud        - one status line on screen while the scout is busy, plus the hotkeys.
+///   Hud        - status panel on screen while scouts are busy, plus the hotkeys.
 /// </summary>
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Block = null!, Autopilot = null!, Tab = null!, Markers = null!, Hud = null!;
+    public static Feature Block = null!, Autopilot = null!, Client = null!, Tab = null!, Markers = null!, Hud = null!;
 
     internal static PropertyInfo? SubScreensProperty;
     internal static FieldInfo? SubScreenHeaderField;
@@ -33,21 +35,25 @@ internal static class Hooks
             f.Postfix(typeof(Scene), "Tick", typeof(Hooks), nameof(SceneTickPostfix));
         });
 
+        Client = Feature.Define("Asteroid list and commands", _ => { }, Autopilot);
+
         Tab = Feature.Define("Mining Scout terminal tab", f =>
         {
             f.Postfix(typeof(TerminalScreenViewModel), ".ctor", typeof(Hooks), nameof(TerminalCtorPostfix), allOverloads: true);
             SubScreensProperty = f.NeedProperty(typeof(TerminalScreenViewModel), "SubScreens");
             SubScreenHeaderField = f.NeedField(typeof(TerminalSubScreen), "<LocalizedHeader>k__BackingField");
-        }, Autopilot, Block);
+        }, Client, Block);
 
-        Markers = Feature.Define("Ore GPS markers", _ => { }, Autopilot);
+        Markers = Feature.Define("Ore GPS markers", _ => { }, Client);
 
-        Hud = Feature.Define("HUD status and hotkeys", _ => { }, Autopilot);
+        Hud = Feature.Define("HUD status and hotkeys", _ => { }, Client);
     }
 
     /// <summary>Engine thread, 1 Hz (called by the plugin's pump).</summary>
     public static void Tick()
     {
+        if (Sessions.Server == null)
+            ScoutBus.Fleet = FleetStatus.None;   // back in the menu: the scouts are gone with their world
         Hud.Run(ScoutHud.EnsureInstalled);
     }
 
@@ -62,7 +68,7 @@ internal static class Hooks
         }
         var client = Sessions.Client;
         if (client != null && ReferenceEquals(__instance, client.Scene))
-            Autopilot.Run(() => ClientScout.Tick(client));
+            Client.Run(() => ClientScout.Tick(client));
     }
 
     private static void TerminalCtorPostfix(TerminalScreenViewModel __instance)

@@ -4,7 +4,7 @@ using SE2Core;
 namespace SE2MiningScout;
 
 /// <summary>
-/// The scout block's parameters. One set for the prototype (single player, one scout at a time),
+/// The scouts' parameters. One set for all of them in this prototype (single player),
 /// kept in scout-settings.json next to the plugin DLL so it survives restarts and can be tuned by hand.
 /// Immutable: readers on any thread take <see cref="ScoutSettingsStore.Current"/>; the UI swaps in a new one.
 /// </summary>

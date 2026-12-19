@@ -12,7 +12,7 @@ using SE2Core;
 namespace SE2MiningScout.Game;
 
 /// <summary>
-/// A small status panel (top left) while the scout is busy and for a while after, plus the two hotkeys.
+/// A small status panel (top left) while scouts are busy and for a while after, plus the two hotkeys.
 /// UI thread for the panel; the input callback only queues commands.
 /// </summary>
 internal static class ScoutHud
@@ -26,8 +26,7 @@ internal static class ScoutHud
     private static int _installState; // 0 = not yet, 1 = installing, 2 = done
     private static Border? _panel;
     private static TextBlock? _text;
-    private static ScoutPhase _lastPhase = ScoutPhase.Idle;
-    private static DateTime _phaseChanged = DateTime.MinValue;
+    private const int MaxLines = 10;
     private static bool _homeWasDown, _stopWasDown;
 
     /// <summary>Engine thread, 1 Hz: install once the main window exists.</summary>
@@ -70,7 +69,7 @@ internal static class ScoutHud
         {
             new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => Hooks.Hud.Run(Update)).Start();
             Singleton<InputDeviceManager>.Instance.OnBeforeProcessInput += OnInput;
-            Log.Write($"HUD installed. Keys: {HomeKeyLabel} = return home, {StopKeyLabel} = stop.");
+            Log.Write($"HUD installed. Keys: {HomeKeyLabel} = all return home, {StopKeyLabel} = all stop.");
         }
         catch (Exception ex)
         {
@@ -81,20 +80,33 @@ internal static class ScoutHud
 
     private static void Update()
     {
-        var st = ScoutBus.Status;
-        if (st.Phase != _lastPhase)
-        {
-            _lastPhase = st.Phase;
-            _phaseChanged = DateTime.UtcNow;
-        }
-        bool show = st.Flying || (st.Phase != ScoutPhase.Idle && (DateTime.UtcNow - _phaseChanged).TotalSeconds < 20);
+        var fleet = ScoutBus.Fleet;
+        var now = DateTime.UtcNow;
+        int busy = fleet.Flying;
+        bool show = busy > 0 || fleet.Scouts.Any(s => (now - s.Since).TotalSeconds < 20);
         _panel!.IsVisible = show;
         if (!show)
             return;
-        string fuel = double.IsNaN(st.FuelPercent) ? "" : $"   Fuel {st.FuelPercent:0}%";
-        _text!.Text = $"MINING SCOUT - {st.Headline}\n{st.Detail}\nSurveyed {st.Surveyed}/{st.Known}   Ore markers {st.MarkerCount}{fuel}" +
-                      (st.Flying ? $"\n{HomeKeyLabel}: return home   {StopKeyLabel}: stop" : "");
+        string keys = busy > 0 ? $"\n{HomeKeyLabel}: {(busy > 1 ? "all " : "")}return home   {StopKeyLabel}: {(busy > 1 ? "all " : "")}stop" : "";
+        if (fleet.Scouts.Count == 1)
+        {
+            var st = fleet.Scouts[0];
+            _text!.Text = $"MINING SCOUT - {st.Headline}\n{st.Detail}\nSurveyed {st.Surveyed}/{st.Share}   Ore markers {st.MarkerCount}{Fuel(st, "   Fuel ")}{keys}";
+            return;
+        }
+        var lines = fleet.Scouts.Take(MaxLines).Select(Line).ToList();
+        if (fleet.Scouts.Count > MaxLines)
+            lines.Add($"... and {fleet.Scouts.Count - MaxLines} more");
+        _text!.Text = $"MINING SCOUTS - {busy} of {fleet.Scouts.Count} out\nSurveyed {fleet.Surveyed}/{fleet.InRange}   Ore markers {fleet.MarkerCount}\n" +
+                      string.Join("\n", lines) + keys;
     }
+
+    /// <summary>One scout on one line: "2  Scout B   Flying to asteroid 2 of 5 - 812 m, 40 m/s   fuel 78%".</summary>
+    public static string Line(ScoutStatus s) => $"{s.Number}  {Short(s.GridName, 24)}   {Short($"{s.Headline} - {s.Detail}", 90)}{Fuel(s, "   fuel ")}";
+
+    private static string Fuel(ScoutStatus s, string label) => double.IsNaN(s.FuelPercent) ? "" : $"{label}{s.FuelPercent:0}%";
+
+    private static string Short(string text, int length) => text.Length <= length ? text : text[..(length - 3)] + "...";
 
     private static void OnInput(InputDeviceManager dm)
     {
@@ -104,7 +116,7 @@ internal static class ScoutHud
             if (kb == null)
                 return;
             bool home = kb.GetDigitalState(HomeKey), stop = kb.GetDigitalState(StopKey);
-            if (ScoutBus.Status.Flying)
+            if (ScoutBus.Fleet.Flying > 0)
             {
                 if (home && !_homeWasDown)
                     ScoutBus.UiCommands.Enqueue((ScoutCommandKind.ReturnHome, null));
