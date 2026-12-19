@@ -68,6 +68,15 @@
     <PackageReference Include="Lib.Harmony" Version="2.3.6" />
   </ItemGroup>
 
+  <!-- Content\: the Scout Core block (definitions, models, icon), loaded from beside the DLL.
+       Art\: the Blender source and its converter, not part of the plugin. -->
+  <ItemGroup>
+    <Compile Remove="Art\**" />
+    <EmbeddedResource Remove="Art\**" />
+    <None Remove="Art\**" />
+    <None Update="Content\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Game assemblies: referenced in place, never copied (Private=false). Add more as needed;
        unused references cost nothing. -->
   <ItemGroup>

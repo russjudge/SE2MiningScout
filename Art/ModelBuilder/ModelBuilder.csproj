@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Turns the Blender exports into the game's own model files, using the model builder that ships with Space Engineers 2. Not part of the plugin. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable><LangVersion>latest</LangVersion>
+    <NoWarn>CS1685;CS8632;NU1701;MSB3277</NoWarn><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Game2Dir Condition="'$(Game2Dir)'==''">E:\SteamLibrary\steamapps\common\SpaceEngineers2\Game2</Game2Dir>
+    <AssemblySearchPaths>$(Game2Dir);$(AssemblySearchPaths)</AssemblySearchPaths>
+    <OutputPath>$([System.IO.Path]::GetTempPath())se2-modelbuilder\bin\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup><Reference Include="VRage.Library;VRage.Core;VRage.Core.Game;VRage.DCS;VRage.Physics;VRage.ContentPipeline;VRage.ContentPipeline.Models;VRage.ContentPipeline.ModelsBase;VRage.ContentPipeline.ModelsValidation"><Private>false</Private></Reference></ItemGroup>
+</Project>

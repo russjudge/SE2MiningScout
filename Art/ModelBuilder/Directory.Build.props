@@ -1,0 +1,4 @@
+<Project>
+  <!-- keeps build leftovers out of the plugin's folder -->
+  <PropertyGroup><BaseIntermediateOutputPath>$([System.IO.Path]::GetTempPath())se2-modelbuilder\obj\</BaseIntermediateOutputPath></PropertyGroup>
+</Project>

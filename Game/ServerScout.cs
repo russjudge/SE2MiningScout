@@ -48,6 +48,8 @@ internal static class ServerScout
     private static double _nextSlowCheck, _nextScanTry, _nextLog;
     private static double _fuelPercent = double.NaN;
     private static string? _damage;
+    private static ScoutParts _parts;
+    private static double _detectorDownSince;
     private static ImmutableArray<VoxelMaterialDefinition>? _ores;
 
     public static void Tick(Session server)
@@ -88,6 +90,16 @@ internal static class ServerScout
         if (now >= _nextSlowCheck)
         {
             _nextSlowCheck = now + 1;
+            _parts = ScoutParts.Read(_grid);
+            if (_parts.Core != PartState.Ready)
+            {
+                // Nothing flies the ship without its brain: let go of the stick, the dampeners stop it.
+                Log.Write($"The Scout Core is {_parts.Core}: ending the mission.");
+                Mission.Stop(_parts.Core == PartState.Missing ? "the Scout Core is gone - holding position" : $"{_parts.Problem} - holding position");
+                Finish(null);
+                return;
+            }
+            CheckDetector(now);
             ReadFuel();
             ReadDamage();
             _probe!.Refresh();
@@ -140,7 +152,8 @@ internal static class ServerScout
                 }
                 _session = server;
                 (_gridEntity, _grid) = found.Value;
-                string? why = !TryReadShip(out var ship) ? "Couldn't read the ship's physics" : MissingThrust(ship);
+                _parts = ScoutParts.Read(_grid);
+                string? why = !TryReadShip(out var ship) ? "Couldn't read the ship's physics" : _parts.Problem ?? MissingThrust(ship);
                 if (why != null)
                 {
                     ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = why };
@@ -165,6 +178,7 @@ internal static class ServerScout
                 SetupShip();
                 BaselineDamage();
                 _damage = null;
+                _detectorDownSince = now;
                 ReadFuel();
                 _nextSlowCheck = now + 1;
                 Mission.Start(ship, gridName, now);
@@ -316,7 +330,22 @@ internal static class ServerScout
         e.Data.UpdateControlData(in inputs, in noRotation, true);
     }
 
-    // ------------------------------------------------------------------ fuel & damage
+    // ------------------------------------------------------------------ fuel, damage, ore detector
+
+    /// <summary>No Ore Detector, no survey: go home. Power can dip for a moment under full thrust, so being
+    /// without it only counts after a few seconds.</summary>
+    private static void CheckDetector(double now)
+    {
+        if (_parts.Detector == PartState.Ready)
+        {
+            _detectorDownSince = now;
+            return;
+        }
+        if (Mission.Phase == ScoutPhase.Returning || (_parts.Detector == PartState.Off && now - _detectorDownSince < 5))
+            return;
+        Log.Write($"The Ore Detector is {_parts.Detector}: returning.");
+        Mission.ReturnHome("the Ore Detector stopped working", now);
+    }
 
     private static void ReadFuel()
     {

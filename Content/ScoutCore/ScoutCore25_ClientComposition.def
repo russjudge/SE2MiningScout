@@ -1,0 +1,79 @@
+{
+  "$Bundles": {
+    "Game2": "2.3.0.1331",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "2.3.0.1331"
+  },
+  "$Type": "VRage:Keen.VRage.DCS.Definitions.EntityCompositeDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e005",
+    "TagSlots": {
+      "$DeltaEncoded": true,
+      "RemovedKeys": [
+        "IBlockPhysicsColliderProvider",
+        "PhysicsColliderProvider",
+        "IMountPointModifier",
+        "IIntegrityModifier",
+        "BreakableBlockComponent"
+      ],
+      "ModifiedKeys": [
+        {
+          "$Key": "NO_TERMINAL_FUNCTIONAL",
+          "$Value": "91e12dcf-837b-4bec-8269-cf48c52a1e1f"
+        },
+        {
+          "$Key": "BlockDecalReceiverComponent",
+          "$Value": "d674eb57-25e9-4e0e-8f51-b68dcf21599f"
+        }
+      ]
+    },
+    "Components": {
+      "$DeltaEncoded": true,
+      "Keys": [
+        "b7bf405c-71aa-46a1-a5ec-4c690f2ab7e3",
+        "e58b8f69-45da-40d4-82b0-f1a82564a53a",
+        "a1687822-b4c2-4bcb-961e-3e44fae3221d",
+        "d358358e-30b3-484a-b8b8-2e5568c7298b",
+        "91e12dcf-837b-4bec-8269-cf48c52a1e1f",
+        "4c7a5e12-ff2f-4dc1-be4b-2a103a951fcd",
+        "82387aa9-8ce8-40da-a2be-2f5230bb007a",
+        "d674eb57-25e9-4e0e-8f51-b68dcf21599f"
+      ],
+      "Changed": [
+        {
+          "Kind": "Update",
+          "Index": 3,
+          "Value": {
+            "Definition": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e007"
+          }
+        },
+        {
+          "Kind": "Update",
+          "Index": 4,
+          "Value": {
+            "Definition": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e006"
+          }
+        },
+        {
+          "Kind": "Update",
+          "Index": 5,
+          "Value": {
+            "Definition": "ea688c5e-3d20-4a08-a688-0d726a3554e4"
+          }
+        },
+        {
+          "Kind": "Insert",
+          "Index": 7,
+          "Value": {
+            "Definition": null,
+            "Type": "Game2:Keen.Game2.Client.WorldObjects.CubeBlocks.Effects.BlockDecalReceiverComponent"
+          }
+        }
+      ],
+      "Removed": [
+        "bc5652a0-1296-4040-adc3-a2b9c35d5afc",
+        "0d739550-839b-414f-859c-6586bb6bcf48"
+      ]
+    }
+  }
+}

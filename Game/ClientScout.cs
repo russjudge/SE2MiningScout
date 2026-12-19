@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Threading;
 using Keen.Game2.Simulation.GameSystems.GPS;
-using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
 using Keen.VRage.Core.Game.Data;
 using Keen.VRage.Core.Game.Systems;
@@ -21,10 +20,6 @@ namespace SE2MiningScout.Game;
 /// </summary>
 internal static class ClientScout
 {
-    // Ore Detector block definitions (small / large grid) in 4.1.
-    private static readonly Guid OreDetectorSmall = new("1f458c5d-553a-4fe7-a120-c7622f868d95");
-    private static readonly Guid OreDetectorLarge = new("e5202353-215a-4a62-a728-07044f8f43e9");
-
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static double _nextAsteroids, _nextDescribe;
     private static readonly HashSet<string> Placed = new();
@@ -42,6 +37,7 @@ internal static class ClientScout
             Asteroids.Forget();
             _measuring = true;
             ScoutBus.Asteroids = Array.Empty<AsteroidInfo>();
+            Log.Write(ScoutBlock.InWorld ? "Scout Core block: available in this world." : "Scout Core block: NOT available in this world.");
         }
         double now = Clock.Elapsed.TotalSeconds;
 
@@ -89,9 +85,10 @@ internal static class ClientScout
             ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = "Open the terminal on the ship you want to send" };
             return;
         }
-        if (!HasOreDetector(grid))
+        if (ScoutParts.Read(grid).Problem is string problem)
         {
-            ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = "This ship needs an Ore Detector - that's the scout block" };
+            ScoutBus.Status = ScoutStatus.Idle with { Headline = "Can't start", Detail = problem };
+            Log.Write($"Start refused: {problem}.");
             return;
         }
         string name = grid.DisplayName.ToString();
@@ -107,30 +104,10 @@ internal static class ClientScout
         var grid = gridEntity.TryGet<CubeGridComponent>();
         if (grid == null)
             return "";
-        string detector = HasOreDetector(grid) ? "Scout block (Ore Detector): fitted" : "Scout block: none - fit an Ore Detector to this ship";
         var s = ScoutSettingsStore.Current;
         Vector3D pos = gridEntity.Data.GetWorldTransform().Position;
         int inRange = ScoutBus.Asteroids.Count(a => Vector3D.Distance(a.Center, pos) <= s.RangeMeters);
-        return $"{grid.DisplayName}\n{detector}\nAsteroids within {s.RangeMeters:0} m: {inRange} (of {ScoutBus.Asteroids.Count} the game has loaded nearby)";
-    }
-
-    private static bool HasOreDetector(CubeGridComponent grid)
-    {
-        bool found = false;
-        grid.VisitAllBlocksWithComponent<CubeBlockComponent>(b =>
-        {
-            if (found || b.Definition == null)
-                return;
-            var g = b.Definition.Guid;
-            if (g == OreDetectorSmall || g == OreDetectorLarge)
-                found = true;
-            else
-            {
-                try { found = b.Definition.UIData.Name.ToString().Contains("OreDetector", StringComparison.Ordinal); }
-                catch { }
-            }
-        }, false);
-        return found;
+        return $"{grid.DisplayName}\n{ScoutParts.Read(grid).Describe()}\nAsteroids within {s.RangeMeters:0} m: {inRange} (of {ScoutBus.Asteroids.Count} the game has loaded nearby)";
     }
 
     /// <summary>UI thread, like the game's own GPS screen.</summary>

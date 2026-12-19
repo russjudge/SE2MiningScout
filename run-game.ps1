@@ -47,6 +47,10 @@ if (-not (Test-Path $built)) { throw "No build output at $built" }
 New-Item -ItemType Directory -Force $deployDir | Out-Null
 Copy-Item (Join-Path $repo "bin\Debug\*.dll") $deployDir -Force   # plugin + 0Harmony.dll
 Copy-Item (Join-Path $repo "bin\Debug\*.pdb") $deployDir -Force -ErrorAction SilentlyContinue
+# The Scout Core block's definitions, models and icon are loaded from Content\ beside the DLL.
+$deployedContent = Join-Path $deployDir "Content"
+if (Test-Path $deployedContent) { Remove-Item $deployedContent -Recurse -Force }
+Copy-Item (Join-Path $repo "bin\Debug\Content") $deployedContent -Recurse
 Write-Host "Deployed: $deployed"
 Write-Host "Plugin log: $env:APPDATA\SpaceEngineers2\MiningScout\"
 Write-Host "Game log:   $env:APPDATA\SpaceEngineers2\Temp\Logs\"

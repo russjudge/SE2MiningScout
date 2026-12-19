@@ -1,7 +1,7 @@
 # SE2MiningScout
 
-Space Engineers 2 prototype plugin: fit an Ore Detector to a ship and it becomes a mining scout that
-flies itself to every asteroid within a range you set, geotags the ore it finds on your GPS/map in your
+Space Engineers 2 prototype plugin: it adds a small new block, the **Scout Core**. Fit one to a ship that
+also has an Ore Detector and the ship becomes a mining scout that flies itself to every asteroid within a range you set, geotags the ore it finds on your GPS/map in your
 colour and with your name prefix, and comes home when it's done, low on fuel, or damaged.
 
 ## Before you run it
@@ -18,7 +18,8 @@ save you care about first.
    If it can't find Steam, run `.\find-game.ps1 -SteamDir "<folder containing steam.exe>"` once in PowerShell.
 3. Load a world in space with asteroids nearby, and a ship that has an **Ore Detector**, thrusters on
    all six sides, a gyroscope, and power/fuel.
-4. Open that ship's terminal (G) -> **Grid** -> **Mining Scout** tab. Set the range, marker prefix and
+4. Place a **Scout Core** on the ship: build menu (G) -> Automation -> Controllers.
+5. Open that ship's terminal (K) -> **Grid** -> **Mining Scout** tab. Set the range, marker prefix and
    colour, then press **Start survey** and watch it go (from the cockpit or outside).
 
 Prefer starting from Steam? Add this to the game's Launch Options instead:
@@ -26,7 +27,14 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
 
 ## What it does
 
-- **Scout block**: the ship's Ore Detector. Its settings live in the terminal's *Mining Scout* tab:
+- **Scout Core**: a one-cell (25 cm) block, the brain of the scout. Two construction components, no research
+  needed. It can be fixed to a surface by any side except the one with the lens.
+  - Without a Scout Core a ship can't scout and its terminal has no *Mining Scout* tab.
+  - The ship also needs an **Ore Detector**. Both have to be fully welded, and the detector switched on and powered
+    (the Scout Core uses no power itself). If something is missing, the tab says what and the survey won't start.
+  - If the Scout Core stops working in flight, the ship stops and holds position. If the Ore Detector does,
+    the ship comes home.
+- **Settings** live in the terminal's *Mining Scout* tab:
   search range (200 m - 10 km, measured from where the ship starts), GPS marker name prefix and colour,
   fuel level to turn back at, whether damage sends it home, and cruise speed.
 - **Survey**: remembers its start point, then visits the nearest unsurveyed asteroid in range, parks
@@ -55,7 +63,8 @@ Settings are kept in `scout-settings.json` next to the DLL.
 
 - Prototype: single player only, one scout at a time.
 - Range tops out around 10 km: the game only streams asteroids that far to the client.
-- Uses an existing block (the Ore Detector) as the scout block; there is no new block model.
+- **The Scout Core only exists while this plugin is loaded.** If you load a world without the plugin, the
+  game drops the Scout Cores from it and keeps the rest of each ship; save that world and they are gone for good.
 - Needs working thrusters in all six directions: without them it can't brake every way, so it won't start. It also won't start while
   docked to a station: undock first.
 - It avoids things it could fly into; it doesn't dodge something that flies into it.

@@ -10,21 +10,24 @@ namespace SE2MiningScout.Game;
 /// The plugin's features and every game hook/member each one needs. SE2Core checks everything exists
 /// before patching, then patches only complete features (one ON/OFF log line each).
 ///
+///   Block      - the Scout Core block, added to the game's world definitions as they load.
 ///   Autopilot  - Scene.Tick postfix: server tick flies the ship + scans ore, client tick lists asteroids.
-///   Tab        - "Mining Scout" sub-tab in the ship terminal (settings + Start/Return/Stop).
+///   Tab        - "Mining Scout" sub-tab in the terminal of a ship with a Scout Core (settings + Start/Return/Stop).
 ///   Markers    - GPS markers for ore finds (public API, no patch).
 ///   Hud        - one status line on screen while the scout is busy, plus the hotkeys.
 /// </summary>
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Autopilot = null!, Tab = null!, Markers = null!, Hud = null!;
+    public static Feature Block = null!, Autopilot = null!, Tab = null!, Markers = null!, Hud = null!;
 
     internal static PropertyInfo? SubScreensProperty;
     internal static FieldInfo? SubScreenHeaderField;
 
     public static void Declare()
     {
+        Block = Feature.Define("Scout Core block", ScoutBlock.Declare);
+
         Autopilot = Feature.Define("Scout autopilot", f =>
         {
             f.Postfix(typeof(Scene), "Tick", typeof(Hooks), nameof(SceneTickPostfix));
@@ -35,7 +38,7 @@ internal static class Hooks
             f.Postfix(typeof(TerminalScreenViewModel), ".ctor", typeof(Hooks), nameof(TerminalCtorPostfix), allOverloads: true);
             SubScreensProperty = f.NeedProperty(typeof(TerminalScreenViewModel), "SubScreens");
             SubScreenHeaderField = f.NeedField(typeof(TerminalSubScreen), "<LocalizedHeader>k__BackingField");
-        }, Autopilot);
+        }, Autopilot, Block);
 
         Markers = Feature.Define("Ore GPS markers", _ => { }, Autopilot);
 

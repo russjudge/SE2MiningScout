@@ -1,0 +1,43 @@
+{
+  "$Bundles": {
+    "Game2": "2.3.0.1331",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "2.3.0.1331"
+  },
+  "$Type": "VRage:Keen.VRage.Core.Game.Definitions.PrefabDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e002",
+    "_entity": {
+      "Definition": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e004",
+      "ObjectBuilders": {
+        "$DeltaEncoded": true,
+        "Keys": [
+          "b7bf405c-71aa-46a1-a5ec-4c690f2ab7e3",
+          "e58b8f69-45da-40d4-82b0-f1a82564a53a",
+          "d358358e-30b3-484a-b8b8-2e5568c7298b",
+          "91e12dcf-837b-4bec-8269-cf48c52a1e1f"
+        ],
+        "Changed": [
+          {
+            "Kind": "Update",
+            "Index": 3,
+            "Value": {
+              "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.FunctionalBlockObjectBuilder",
+              "Color": null,
+              "BuildProgress": 1,
+              "HealthIntegrity": 1,
+              "Generated": false,
+              "EphemeralFirstItem": false,
+              "DisplayName": {
+                "RawText": ""
+              }
+            }
+          }
+        ],
+        "Removed": [
+          "bc5652a0-1296-4040-adc3-a2b9c35d5afc"
+        ]
+      }
+    }
+  }
+}

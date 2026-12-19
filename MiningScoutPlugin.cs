@@ -8,8 +8,9 @@ namespace SE2MiningScout;
 /// <summary>
 /// SE2 prototype: MiningScout.
 ///
-/// An Ore Detector turns a ship into a mining scout: from the terminal's "Mining Scout" tab the player
-/// sets a range, marker prefix/colour and fuel threshold and presses Start. The server tick then flies
+/// The Scout Core (a small block this plugin adds, see Game\ScoutBlock.cs) together with an Ore Detector
+/// turns a ship into a mining scout: from the terminal's "Mining Scout" tab, which only ships with a
+/// Scout Core have, the player sets a range, marker prefix/colour and fuel threshold and presses Start. The server tick then flies
 /// the ship (the same control input a pilot gives, so thrusters/gyros/fuel are real) to every asteroid
 /// in range, scans each with the game's ore-deposit query, and the client places GPS markers. It flies
 /// home when everything is surveyed, fuel is low or the ship is damaged. Logic lives in ScoutMission /
@@ -19,6 +20,8 @@ namespace SE2MiningScout;
 ///   Game\      the ONLY code that touches the game: feature declarations + hooks (Game\Hooks.cs)
 ///              and reads/writes of game state. A game update means fixing this folder.
 ///   *.cs       the prototype's own logic, on plain data. No Keen.* namespaces except math.
+///   Content\   the Scout Core's definitions, models and icon, deployed beside the DLL.
+///   Art\       the Blender script and the converter those are made with. Not part of the plugin.
 ///   SE2Core\   shared core, vendored from the skill (log, sessions, features, compat). Don't edit.
 ///
 /// Load: SpaceEngineers2.exe "-plugins:C:\path\to\SE2MiningScout.dll"

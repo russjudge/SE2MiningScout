@@ -12,7 +12,7 @@ using SE2Core;
 
 namespace SE2MiningScout.Game;
 
-/// <summary>Adds the "Mining Scout" sub-tab to a ship terminal's Grid category.</summary>
+/// <summary>Adds the "Mining Scout" sub-tab to a ship terminal's Grid category, if the ship has a Scout Core.</summary>
 internal static class ScoutTab
 {
     private const string TabId = "Grid/MiningScout";
@@ -24,9 +24,12 @@ internal static class ScoutTab
         if (subs == null || subs.Any(s => s.Id.Value == TabId))
             return;
         var gridSub = subs.FirstOrDefault(s => s.Id.Value.StartsWith("Grid/", StringComparison.Ordinal));
-        Entity? gridEntity = vm.Interacted?.TryGet<CubeBlockComponent>()?.Grid?.Entity;
-        if (gridSub == null || gridEntity == null)
+        var grid = vm.Interacted?.TryGet<CubeBlockComponent>()?.Grid;
+        if (gridSub == null || grid == null)
             return; // not a ship terminal
+        if (!ScoutParts.HasCore(grid))
+            return; // no Scout Core, no Mining Scout
+        Entity gridEntity = grid.Entity;
 
         var tab = new TerminalSubScreen(gridSub.Category, new TerminalScreenId(TabId), LocKey.FromString("Mining Scout"),
             true, typeof(ScoutTabView), self => CreateContent(self, gridEntity));
@@ -49,7 +52,7 @@ internal static class ScoutTab
     }
 }
 
-/// <summary>The tab's content: the scout block's parameters, the buttons, and live status.</summary>
+/// <summary>The tab's content: the Scout Core's parameters, the buttons, and live status.</summary>
 internal sealed class ScoutTabView : UserControl
 {
     private static readonly string[] Swatches = { "#FFB000", "#FF4040", "#40FF60", "#40C0FF", "#C060FF", "#FFFFFF", "#FF80C0", "#FFFF40" };
@@ -106,8 +109,8 @@ internal sealed class ScoutTabView : UserControl
 
         var panel = new StackPanel { Margin = new Thickness(28, 20), Spacing = 10, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
         panel.Children.Add(Text("MINING SCOUT", 24, FontWeight.Bold));
-        panel.Children.Add(Text("The ship's Ore Detector is the scout block. Press Start and the ship flies itself to every asteroid " +
-                                "within range of where it is now, geotags the ore it finds, then comes back here - early if fuel runs " +
+        panel.Children.Add(Text("The Scout Core flies the ship, and the Ore Detector finds the ore; the ship needs both. Press Start and it flies to every asteroid " +
+                                "within range of where it is now, geotags the ore, then comes back here - early if fuel runs " +
                                 "low or it takes damage.", 14, wrap: true));
         panel.Children.Add(_ship);
         panel.Children.Add(Section("Search range"));
