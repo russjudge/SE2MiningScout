@@ -46,6 +46,9 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   blocked it stops, holds position and says so.
 - **Geotags**: one GPS marker per ore cluster, named `<prefix> <ore>` (e.g. `Scout Iron`), in your colour.
   They show on the HUD and in the map's GPS list, and are saved with the world.
+- **No duplicates**: ore isn't marked again if you already have a marker with exactly the same name within 80 m
+  of it, from any session, even one you've hidden or made by hand. Delete a marker and the next survey can place it
+  again. A different prefix is a different name, so it gets its own set. The status shows how many were new.
 - **Coming home**: flies back to the start point when every asteroid in range is surveyed, when fuel
   (hydrogen, or battery if the ship has no tanks) drops below your threshold, or when any block is
   damaged or destroyed.
@@ -70,8 +73,8 @@ Settings are kept in `scout-settings.json` next to the DLL.
 - It avoids things it could fly into; it doesn't dodge something that flies into it.
 - It comes back to its start point facing roughly the way it left, but doesn't dock.
 - Loose items, characters and small debris that isn't a grid are ignored.
-- Markers placed in an earlier session aren't checked for duplicates, so surveying the same asteroid
-  again in a later session adds a second set.
+- Mining part of a large ore deposit moves the centre of what is left. If it moves more than 80 m, the next
+  survey marks it again.
 - Built against Space Engineers 2 4.1.1.97 (Steam). A game update can break it.
 
 ## Logs

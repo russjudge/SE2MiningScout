@@ -108,6 +108,9 @@ internal static class ServerScout
         while (ScanResults.TryDequeue(out var r))
             if (r.Mission == _mission)
                 OnScanResult(r.Key, r.Finds, r.Error, now);
+        while (ScoutBus.MarkerResults.TryDequeue(out var m))
+            if (m.Mission == _mission)
+                Mission.MarkersHandled(m.Added, m.Already);
 
         var cmd = Mission.Tick(ship, now, ScoutSettingsStore.Current, ScoutBus.Asteroids, _fuelPercent, _damage,
             new Surroundings(_probe!.ShipRadius, _probe.Others, _probe));
@@ -442,8 +445,8 @@ internal static class ServerScout
                 catch { ore = d.Material.Name.ToString(); }
                 raw.Add(new OreFind(ore, d.Bounds.Center));
             }
-            var merged = Merge(raw, 80);
-            Log.Write($"Scan {key}: {deposits.Count} deposit(s) -> {merged.Count} marker(s): " +
+            var merged = Merge(raw, MarkerRules.SameSpot);
+            Log.Write($"Scan {key}: {deposits.Count} deposit(s) -> {merged.Count} find(s): " +
                       string.Join(", ", merged.GroupBy(f => f.Ore).Select(g => $"{g.Key} x{g.Count()}")) +
                       (merged.Count > 0 ? $" (first {Vector3D.Distance(merged[0].Position, center):0} m from centre)" : ""));
             ScanResults.Enqueue((mission, key, merged, null));
@@ -455,7 +458,7 @@ internal static class ServerScout
         }
     }
 
-    /// <summary>One marker per ore type per cluster: deposits of the same ore within <paramref name="radius"/> m merge.</summary>
+    /// <summary>One find per ore type per cluster: deposits of the same ore within <paramref name="radius"/> m merge.</summary>
     private static List<OreFind> Merge(List<OreFind> finds, double radius)
     {
         var result = new List<OreFind>();
@@ -477,14 +480,9 @@ internal static class ServerScout
 
     private static void OnScanResult(string key, List<OreFind>? finds, string? error, double now)
     {
-        int placed = 0;
-        if (finds != null)
-            foreach (var f in finds)
-            {
-                ScoutBus.MarkerRequests.Enqueue(f);
-                placed++;
-            }
-        Mission.ScanFinished(key, placed, error, now);
+        if (finds?.Count > 0)
+            ScoutBus.MarkerRequests.Enqueue(new MarkerBatch(_mission, finds));
+        Mission.ScanFinished(key, finds?.Count ?? 0, error, now);
     }
 
     private static ImmutableArray<VoxelMaterialDefinition> OreMaterials()
@@ -506,6 +504,6 @@ internal static class ServerScout
     private static void Publish()
     {
         ScoutBus.Status = new ScoutStatus(Mission.Phase, Mission.Headline, Mission.Detail, Mission.Surveyed,
-            Mission.KnownInRange, Mission.Markers, _fuelPercent, Mission.GridName);
+            Mission.KnownInRange, Mission.Markers, Mission.AlreadyMarked, _fuelPercent, Mission.GridName);
     }
 }

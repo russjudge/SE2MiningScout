@@ -92,7 +92,7 @@ internal static class ScoutHud
         if (!show)
             return;
         string fuel = double.IsNaN(st.FuelPercent) ? "" : $"   Fuel {st.FuelPercent:0}%";
-        _text!.Text = $"MINING SCOUT - {st.Headline}\n{st.Detail}\nSurveyed {st.Surveyed}/{st.Known}   Ore markers {st.Markers}{fuel}" +
+        _text!.Text = $"MINING SCOUT - {st.Headline}\n{st.Detail}\nSurveyed {st.Surveyed}/{st.Known}   Ore markers {st.MarkerCount}{fuel}" +
                       (st.Flying ? $"\n{HomeKeyLabel}: return home   {StopKeyLabel}: stop" : "");
     }
 

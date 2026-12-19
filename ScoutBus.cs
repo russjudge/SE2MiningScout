@@ -11,6 +11,12 @@ internal readonly record struct AsteroidInfo(string Key, Vector3D Center, double
 /// <summary>One ore find to geotag: ore name and world position.</summary>
 internal readonly record struct OreFind(string Ore, Vector3D Position);
 
+/// <summary>What one asteroid's scan found. The mission number tells an earlier survey's leftovers apart.</summary>
+internal sealed record MarkerBatch(int Mission, IReadOnlyList<OreFind> Finds);
+
+/// <summary>What became of a <see cref="MarkerBatch"/>: new markers, and finds that were already marked.</summary>
+internal readonly record struct MarkerResult(int Mission, int Added, int Already);
+
 internal enum ScoutPhase { Idle, Searching, Travelling, Scanning, Returning, Home, Stopped }
 
 /// <summary>What the scout is doing, for the terminal tab and the HUD. Immutable snapshot.</summary>
@@ -21,10 +27,13 @@ internal sealed record ScoutStatus(
     int Surveyed,
     int Known,
     int Markers,
+    int AlreadyMarked,
     double FuelPercent,
     string GridName)
 {
-    public static readonly ScoutStatus Idle = new(ScoutPhase.Idle, "Idle", "", 0, 0, 0, double.NaN, "");
+    public static readonly ScoutStatus Idle = new(ScoutPhase.Idle, "Idle", "", 0, 0, 0, 0, double.NaN, "");
+    /// <summary>"3 new, 5 already marked".</summary>
+    public string MarkerCount => AlreadyMarked > 0 ? $"{Markers} new, {AlreadyMarked} already marked" : $"{Markers}";
     public bool Flying => Phase is ScoutPhase.Searching or ScoutPhase.Travelling or ScoutPhase.Scanning or ScoutPhase.Returning;
 }
 
@@ -46,7 +55,10 @@ internal static class ScoutBus
     public static readonly ConcurrentQueue<(ScoutCommandKind Kind, Vector3D GridPosition, string GridName)> ServerCommands = new();
 
     /// <summary>Server tick -> client tick: ore to geotag.</summary>
-    public static readonly ConcurrentQueue<OreFind> MarkerRequests = new();
+    public static readonly ConcurrentQueue<MarkerBatch> MarkerRequests = new();
+
+    /// <summary>Client tick -> server tick: how many of those were new.</summary>
+    public static readonly ConcurrentQueue<MarkerResult> MarkerResults = new();
 
     private static volatile IReadOnlyList<AsteroidInfo> _asteroids = Array.Empty<AsteroidInfo>();
     private static volatile ScoutStatus _status = ScoutStatus.Idle;
@@ -64,7 +76,4 @@ internal static class ScoutBus
 
     /// <summary>Client tick's description of <see cref="ViewedGrid"/> ("Ore Detector: yes" etc).</summary>
     public static string ViewedGridInfo { get => _viewedGridInfo; set => _viewedGridInfo = value; }
-
-    /// <summary>Markers placed this game session (the server mission counts them too).</summary>
-    public static int MarkersPlaced;
 }

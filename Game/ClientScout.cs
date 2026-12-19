@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using Avalonia.Threading;
+using Keen.Game2.Client.GameSystems.PlayerControl;
 using Keen.Game2.Simulation.GameSystems.GPS;
+using Keen.Game2.Simulation.GameSystems.Player;
 using Keen.Game2.Simulation.WorldObjects.CubeGrids;
+using Keen.VRage.Core.Game.Components;
 using Keen.VRage.Core.Game.Data;
 using Keen.VRage.Core.Game.Systems;
 using Keen.VRage.DCS.Components;
@@ -22,7 +25,8 @@ internal static class ClientScout
 {
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static double _nextAsteroids, _nextDescribe;
-    private static readonly HashSet<string> Placed = new();
+    /// <summary>Markers on their way to the server and back, so not in the player's list yet.</summary>
+    private static readonly List<(Marker Marker, double Until)> OnTheWay = new();
     private static Session? _session;
     private static bool _measuring = true;
 
@@ -31,9 +35,9 @@ internal static class ClientScout
         if (!ReferenceEquals(client, _session))
         {
             _session = client;
-            lock (Placed)
-                Placed.Clear();
+            OnTheWay.Clear();
             ScoutBus.MarkerRequests.Clear();   // left over from another world
+            ScoutBus.MarkerResults.Clear();
             Asteroids.Forget();
             _measuring = true;
             ScoutBus.Asteroids = Array.Empty<AsteroidInfo>();
@@ -63,13 +67,8 @@ internal static class ClientScout
             catch { ScoutBus.ViewedGrid = null; } // terminal closed on a ship that's gone
         }
 
-        if (!ScoutBus.MarkerRequests.IsEmpty)
-        {
-            var batch = new List<OreFind>();
-            while (ScoutBus.MarkerRequests.TryDequeue(out var f))
-                batch.Add(f);
-            Hooks.Markers.Run(() => Dispatcher.UIThread.Post(() => Hooks.Markers.Run(() => PlaceMarkers(client, batch))));
-        }
+        while (ScoutBus.MarkerRequests.TryDequeue(out var batch))
+            Hooks.Markers.Run(() => Geotag(client, batch, now));
     }
 
     private static void Handle(ScoutCommandKind kind, Entity? gridEntity)
@@ -110,27 +109,53 @@ internal static class ClientScout
         return $"{grid.DisplayName}\n{ScoutParts.Read(grid).Describe()}\nAsteroids within {s.RangeMeters:0} m: {inRange} (of {ScoutBus.Asteroids.Count} the game has loaded nearby)";
     }
 
-    /// <summary>UI thread, like the game's own GPS screen.</summary>
-    private static void PlaceMarkers(Session client, List<OreFind> finds)
+    /// <summary>Marks the finds the player hasn't got a marker for yet.</summary>
+    private static void Geotag(Session client, MarkerBatch batch, double now)
     {
         var s = ScoutSettingsStore.Current;
+        OnTheWay.RemoveAll(m => now > m.Until);
+        var listed = PlayerMarkers(client);
+        var existing = listed.Concat(OnTheWay.Select(m => m.Marker)).ToList();
+        var (add, already) = MarkerRules.Sort(batch.Finds, s.Prefix, existing);
+
+        OnTheWay.AddRange(add.Select(m => (m, now + 10)));
+        ScoutBus.MarkerResults.Enqueue(new MarkerResult(batch.Mission, add.Count, already.Count));
+        Log.Write($"GPS: {add.Count} marker(s) to add, {already.Count} already marked (checked against {listed.Count} marker(s)), prefix \"{s.Prefix}\", colour {s.ColorHex}." +
+                  string.Concat(already.Select(a => $"\n    \"{a.Find.Name}\" is already marked {Vector3D.Distance(a.Find.Position, a.By.Position):0.0} m away")));
+        if (add.Count > 0)
+            Dispatcher.UIThread.Post(() => Hooks.Markers.Run(() => PlaceMarkers(client, add, s)));
+    }
+
+    /// <summary>Every marker in the player's GPS list, hidden ones and ones from earlier sessions included.</summary>
+    private static List<Marker> PlayerMarkers(Session client)
+    {
+        try
+        {
+            var data = client.Get<IPerPlayerDataClient>();
+            if (data.IsReplicated)
+                return data.GetPerPlayerData<GPSMarkersData>(client.Get<ClientPlayersSessionComponent>().LocalPlayerIdentity)
+                    .GPSMarkers.Select(m => new Marker(m.Name, m.Position)).ToList();
+            Log.Write("GPS: the game hasn't loaded the marker list yet, so duplicates can't be checked.");
+        }
+        catch (Exception ex)
+        {
+            // Better a marker too many than ore that isn't marked at all.
+            Log.Write($"GPS: couldn't read the marker list, so duplicates can't be checked: {ex.Message}");
+        }
+        return new List<Marker>();
+    }
+
+    /// <summary>UI thread, like the game's own GPS screen.</summary>
+    private static void PlaceMarkers(Session client, List<Marker> markers, ScoutSettings s)
+    {
         ScoutSettings.TryParseColor(s.ColorHex, out byte r, out byte g, out byte b);
         var color = new ColorSRGB(r, g, b, (byte)255);
         var cfg = Singleton<DefinitionManager>.Instance.GetConfiguration<GPSMarkersConfiguration>();
-        int added = 0;
-        foreach (var f in finds)
+        foreach (var m in markers)
         {
-            // Same ore within 25 m of one we already placed this session: skip.
-            string key = $"{f.Ore}|{Math.Round(f.Position.X / 25)},{Math.Round(f.Position.Y / 25)},{Math.Round(f.Position.Z / 25)}";
-            lock (Placed)
-                if (!Placed.Add(key))
-                    continue;
-            var p = new GPSMarkerParams(cfg.PlayerMadeMarkerType, $"{s.Prefix} {f.Ore}", f.Position, cfg.DefaultIcon, color,
+            var p = new GPSMarkerParams(cfg.PlayerMadeMarkerType, m.Name, m.Position, cfg.DefaultIcon, color,
                 $"Found by Mining Scout {DateTime.Now:HH:mm}");
             GPSMarkersData.AddMarker(client, p).SkipWait();
-            added++;
         }
-        Interlocked.Add(ref ScoutBus.MarkersPlaced, added);
-        Log.Write($"GPS: {added} marker(s) added ({finds.Count - added} duplicate(s) skipped), prefix \"{s.Prefix}\", colour {s.ColorHex}.");
     }
 }

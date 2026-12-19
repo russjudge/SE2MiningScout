@@ -31,7 +31,7 @@ internal sealed class ScoutMission
     private bool _scanRequested;
     private double _phaseStart;
     private string _reason = "";
-    private int _markers;
+    private int _markers, _alreadyMarked;
 
     public ScoutPhase Phase { get; private set; } = ScoutPhase.Idle;
     public Vector3D Home { get; private set; }
@@ -48,9 +48,10 @@ internal sealed class ScoutMission
     /// <summary>What the collision avoidance is doing, for the log.</summary>
     public string NavDebug => Phase is ScoutPhase.Travelling or ScoutPhase.Returning ? _nav.Debug : "-";
     private int Visited => _surveyed.Count + _skipped.Count;
-    private string Tally => $"{_surveyed.Count} asteroid(s) surveyed, {_markers} ore marker(s)" + (_skipped.Count > 0 ? $", {_skipped.Count} skipped" : "");
+    private string Tally => $"{_surveyed.Count} asteroid(s) surveyed, {_markers} new ore marker(s)" + (_alreadyMarked > 0 ? $", {_alreadyMarked} already marked" : "") + (_skipped.Count > 0 ? $", {_skipped.Count} skipped" : "");
     public int KnownInRange { get; private set; }
     public int Markers => _markers;
+    public int AlreadyMarked => _alreadyMarked;
 
     public void Start(in ShipState ship, string gridName, double now)
     {
@@ -58,7 +59,7 @@ internal sealed class ScoutMission
         _surveyed.Clear();
         _skipped.Clear();
         _targetKey = null;
-        _markers = 0;
+        _markers = _alreadyMarked = 0;
         _reason = "";
         Home = ship.Position;
         _homeAhead = (Vector3D)Vector3.Transform(new Vector3(0, 0, -1), ship.Orientation);
@@ -87,18 +88,27 @@ internal sealed class ScoutMission
 
     public void ScanStarted() => _scanRequested = true;
 
-    public void ScanFinished(string key, int markersPlaced, string? error, double now)
+    public void ScanFinished(string key, int found, string? error, double now)
     {
-        // Count the result even if the scout was told to go home mid-scan (the markers are placed anyway).
-        bool isNew = error != null ? _skipped.Add(key) : _surveyed.Add(key);
-        if (isNew)
-            _markers += markersPlaced;
-        if (error == null)
+        // Count the result even if the scout was told to go home mid-scan (the ore is marked anyway).
+        if (error != null)
+            _skipped.Add(key);
+        else
+        {
+            _surveyed.Add(key);
             _skipped.Remove(key); // it had timed out, but the result came in after all
+        }
         if (Phase != ScoutPhase.Scanning || key != _targetKey)
             return;
-        Detail = error != null ? $"Scan failed: {error}" : $"{markersPlaced} ore marker(s) at that asteroid";
+        Detail = error != null ? $"Scan failed: {error}" : $"{found} ore deposit(s) at that asteroid";
         NextTarget(now);
+    }
+
+    /// <summary>The client's answer, a moment after a scan: how many of the finds needed a new marker.</summary>
+    public void MarkersHandled(int added, int already)
+    {
+        _markers += added;
+        _alreadyMarked += already;
     }
 
     public FlightCommand Tick(in ShipState ship, double now, ScoutSettings s, IReadOnlyList<AsteroidInfo> streamed,

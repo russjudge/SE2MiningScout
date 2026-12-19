@@ -201,7 +201,7 @@ internal sealed class ScoutTabView : UserControl
         if (st.Detail.Length > 0)
             parts.Add(st.Detail);
         if (st.Phase != ScoutPhase.Idle)
-            parts.Add($"Surveyed {st.Surveyed} of {st.Known} asteroid(s) in range, {st.Markers} ore marker(s)" +
+            parts.Add($"Surveyed {st.Surveyed} of {st.Known} asteroid(s) in range, ore markers: {st.MarkerCount}" +
                       (double.IsNaN(st.FuelPercent) ? "" : $", fuel {st.FuelPercent:0}%"));
         _detail.Text = string.Join("\n", parts);
         _ship.Text = ScoutBus.ViewedGridInfo;
