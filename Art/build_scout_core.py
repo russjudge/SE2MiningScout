@@ -12,6 +12,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 SCENE = "Scout Core"
+NAME = "ScoutCore25"  # the block's files are named after this
 H = 0.125  # half a cell
 
 # name: (preview colour, metallic, roughness, emission strength, texture repeats per metre as on stock blocks)
@@ -361,13 +362,13 @@ def build():
         bpy.context.window.scene = scene
     scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 1.0
     made = {}
-    for name, meshes in (("ScoutCore25", [shell(scene, True), fittings(True)]), ("ScoutCore25_LOD1", [shell(scene, False), fittings(False)]), ("ScoutCore25_LOD2", [far_model()]), ("ScoutCore25_Scaffold", [scaffold()])):
+    for name, meshes in ((NAME, [shell(scene, True), fittings(True)]), (NAME + "_LOD1", [shell(scene, False), fittings(False)]), (NAME + "_LOD2", [far_model()]), (NAME + "_Scaffold", [scaffold()])):
         col = bpy.data.collections.new(name)
         scene.collection.children.link(col)
         me = join(name, meshes)
         place(scene, col, name, me, {"GROUP": "Scaffold"} if name.endswith("Scaffold") else {"SECTION": "TerminalFront"})
         made[name] = len(me.polygons)
-        if name != "ScoutCore25":
+        if name != NAME:
             col.hide_render = True
             for layer in scene.view_layers[0].layer_collection.children:
                 if layer.collection == col:
@@ -415,9 +416,9 @@ def export(folder):
     tmp = bpy.data.collections.new("Export")
     scene.collection.children.link(tmp)
     ob = scene.objects
-    full, near, far, frame = ob["ScoutCore25"], ob["ScoutCore25_LOD1"], ob["ScoutCore25_LOD2"], ob["ScoutCore25_Scaffold"]
+    full, near, far, frame = ob[NAME], ob[NAME + "_LOD1"], ob[NAME + "_LOD2"], ob[NAME + "_Scaffold"]
     bent = [place(scene, tmp, o.name + "_bent", deformed(o, o.name + "_bent"), {"SECTION": "TerminalFront"}) for o in (full, near)]
-    sets = {"NonFractured": ("ScoutCore25", [[full], [near], [far]]), "Fractured": ("ScoutCore25_Fractured", [[full, frame], [near, frame], [far, frame]]), "Deformed": ("ScoutCore25_Deformed", [[bent[0]], [bent[1]], [far]])}
+    sets = {"NonFractured": (NAME, [[full], [near], [far]]), "Fractured": (NAME + "_Fractured", [[full, frame], [near, frame], [far, frame]]), "Deformed": (NAME + "_Deformed", [[bent[0]], [bent[1]], [far]])}
     files = []
     for kind, (name, lods) in sets.items():
         os.makedirs(os.path.join(folder, kind), exist_ok=True)

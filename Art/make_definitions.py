@@ -1,18 +1,26 @@
-"""Writes the Scout Core's definition files into Content/ScoutCore, shaped like the stock Control Panel 25's.
+"""Writes the definition files of the plugin's blocks (Scout Core, Mining Core) into Content/<block>, shaped like the
+stock Control Panel 25's. Usage: make_definitions.py <Content folder> <ScoutCore|MiningCore>
 Run again after changing a name, the recipe or the construction stages. The GUIDs are part of saved games: never change them."""
 import json, os, sys
 
-OUT = sys.argv[1]
-G = {  # ours
-    "binding": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e001", "server": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e002",
-    "client": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e003", "serverComp": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e004",
-    "clientComp": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e005", "block": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e006",
-    "modelDef": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e007", "recipe": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e008",
-    "kind": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e009", "group": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e00a",
-    "model": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e010", "fractured": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e011",
-    "deformed": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e012", "icon": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e013",
+# folder: (file prefix, GUID stem, name, description, order in the build menu, lit parts)
+BLOCKS = {
+    "ScoutCore": ("ScoutCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c25", "Scout Core", 10, ["EmissiveGreen", "EmissiveWhite"],
+                  "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up on the Mining Scout page of the ship's terminal."),
+    "MiningCore": ("MiningCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c26", "Mining Core", 11, ["PaintedMetalYellow", "EmissiveWhite"],
+                   "The brain of a mining drone. With drills on the same ship it flies the ship to the ore you choose, mines until the cargo is nearly full, brings the ore home and goes out again. Set it up on the Mining Drone page of the ship's terminal."),
 }
-key = lambda n: "5c0d7a10-3e52-4b6f-9a41-6d1f0c25f%03x" % n  # list entry keys
+FOLDER = sys.argv[2] if len(sys.argv) > 2 else "ScoutCore"
+PREFIX, STEM, NAME, ORDER, LIT, DESCRIPTION = BLOCKS[FOLDER]
+OUT = os.path.join(sys.argv[1], FOLDER)
+ours = lambda n: STEM + "e%03x" % n
+G = {  # ours
+    "binding": ours(0x001), "server": ours(0x002), "client": ours(0x003), "serverComp": ours(0x004),
+    "clientComp": ours(0x005), "block": ours(0x006), "modelDef": ours(0x007), "recipe": ours(0x008),
+    "kind": ours(0x009), "group": ours(0x00a),
+    "model": ours(0x010), "fractured": ours(0x011), "deformed": ours(0x012), "icon": ours(0x013),
+}
+key = lambda n: STEM + "f%03x" % n  # list entry keys
 V23 = {"Game2": "2.3.0.1331", "System.Runtime": "1.0.0.0", "VRage": "2.3.0.1331"}
 V40 = {"Game2": "4.0.0.2306", "System.Runtime": "1.0.0.0", "VRage": "4.0.0.2306"}
 BLOCKS = "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks."
@@ -31,7 +39,7 @@ DECAL_TYPE = "Game2:Keen.Game2.Client.WorldObjects.CubeBlocks.Effects.BlockDecal
 def write(name, type_, guid, value, bundles=V23):
     bundles = {k: v for k, v in bundles.items() if k != "Game2" or type_.startswith("Game2") or name in ("Client", "Server", "ClientComposition", "ServerComposition")}
     body = {"$Bundles": bundles, "$Type": type_, "$Value": {"Guid": guid, **value}}
-    with open(os.path.join(OUT, "ScoutCore25%s.def" % ("_" + name if name else "")), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(OUT, "%s%s.def" % (PREFIX, "_" + name if name else "")), "w", encoding="utf-8", newline="\n") as f:
         json.dump(body, f, indent=2)
 
 
@@ -76,12 +84,12 @@ write("ClientComposition", COMPOSITE, G["clientComp"], {
                                       insert(7, {"Definition": None, "Type": DECAL_TYPE})], [BREAKABLE, CLIENT_REMOVED])})
 
 write("FunctionalBlockDefinition", BLOCKS + "FunctionalBlockDefinitionObjectBuilder", G["block"], {
-    "UIData": {"Name": "Scout Core", "Icon": "{G}" + G["icon"]},
+    "UIData": {"Name": NAME, "Icon": "{G}" + G["icon"]},
     "MountPointGeneratorSettings": {"Directions": "Forward, Left, Right, Up, Down"},  # everywhere but the scope, which faces Backward (+Z)
     "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b", "Recipe": G["recipe"], "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
     "BlockKind": G["kind"], "PCU": 5})
 
-PARTS = ["PaintedMetalColorable", "PaintedMetalDarker", "BrushedMetal", "EmissiveGreen", "EmissiveWhite"]
+PARTS = ["PaintedMetalColorable", "PaintedMetalDarker", "BrushedMetal"] + LIT
 SCAFFOLD, RAW = "4050183d-1340-4643-b8b9-124981f2121d", "03a61f23-40d5-48bf-9fed-f9df6540fdf3"
 stage = lambda n, ratio, model, parts: {"Key": key(n), "Value": {"BuildRatioLowerBound": ratio, "Model": model, "PartChanges": {"_data": parts}}}
 write("BlockModelDefinition", BLOCKS + "Models.BlockModelComponentDefinitionObjectBuilder", G["modelDef"], {
@@ -101,8 +109,8 @@ write("CubeBlockRecipeDefinition", BLOCKS + "CubeBlockRecipeDefinitionObjectBuil
 
 MENU = "Game2:Keen.Game2.Simulation.StreamedUI.Categories."
 write("BlockKindDefinition", MENU + "BlockKindDefinitionObjectBuilder", G["kind"], {
-    "Name": "Scout Core", "Description": "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up on the Mining Scout page of the ship's terminal.",
+    "Name": NAME, "Description": DESCRIPTION,
     "OrderingPriority": 0, "BlockGroups": [{"Key": key(0x50), "Value": G["group"]}]})
 write("BlockGroupDefinition", MENU + "BlockGroupDefinitionObjectBuilder", G["group"], {
-    "Name": "Scout Core", "Order": 10, "Subcategories": [{"Key": key(0x51), "Value": "2b1fbba1-2cf7-46b4-b1fa-4270eee6be44"}], "BlockKinds": []})  # Automation > Controllers
+    "Name": NAME, "Order": ORDER, "Subcategories": [{"Key": key(0x51), "Value": "2b1fbba1-2cf7-46b4-b1fa-4270eee6be44"}], "BlockKinds": []})  # Automation > Controllers
 print(len([f for f in os.listdir(OUT) if f.endswith(".def")]), "definition files")

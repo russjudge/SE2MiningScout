@@ -13,6 +13,11 @@ internal interface ISpaceProbe
     /// <paramref name="dir"/> before it touches something; <paramref name="length"/> if nothing is in the way.
     /// <paramref name="margin"/> is room to keep on all sides on top of the hull (as much of it as there is now).</summary>
     double Clear(Vector3D from, Vector3D dir, double length, double margin, out string? what);
+
+    /// <summary>The same for a ship leaving its dock straight along <paramref name="dir"/>: there it may start
+    /// touching the dock, or with a piece of it inside its outline, and still be free to go. Counted from where
+    /// the ship is clear of what it started in.</summary>
+    double ClearOut(Vector3D from, Vector3D dir, double length) => Clear(from, dir, length, 0, out _);
 }
 
 /// <summary>One leg's end point. <paramref name="Exact"/> legs are flown straight and slowly from end to end

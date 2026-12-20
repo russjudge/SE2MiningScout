@@ -27,6 +27,12 @@ internal static class ServerScout
     private static double _nextPublish, _lookOverAt;
     private static bool _lookedOver, _clientGone;
 
+    /// <summary>The server tick's clock, in seconds: the scouts' and the miners'.</summary>
+    public static double Now => Clock.Elapsed.TotalSeconds;
+
+    /// <summary>The scouts that are out, for the miners to keep clear of.</summary>
+    public static IEnumerable<IDrone> Flying => Scouts.Values.Where(s => s.Flying);
+
     /// <summary>Never throws: whatever goes wrong, no ship may be left flying on its last input.</summary>
     public static void Tick(Session server)
     {
@@ -113,11 +119,12 @@ internal static class ServerScout
         var flying = Scouts.Values.Where(s => s.Flying).ToList();
         if (flying.Count > 0)
             _board.Refresh(ScoutBus.Asteroids, settings.RangeMeters);
+        var drones = flying.Concat(ServerMiner.Flying).ToList();
         foreach (var s in flying)
         {
             try
             {
-                s.Tick(now, settings, flying);
+                s.Tick(now, settings, drones);
             }
             catch (Exception ex)
             {
@@ -147,7 +154,7 @@ internal static class ServerScout
         {
             try
             {
-                if (!Scouts.Values.Any(s => s.Entity == entity) && ScoutParts.HasCore(grid) && ScoutShip.ReleaseLeftover(entity))
+                if (!Scouts.Values.Any(s => s.Entity == entity) && ScoutParts.HasCore(grid) && ShipControl.ReleaseLeftover(entity))
                     Log.Write($"\"{grid.DisplayName}\" was saved in the middle of a flight: let go of its controls.");
             }
             catch (Exception ex)
@@ -164,7 +171,7 @@ internal static class ServerScout
         while (ScoutBus.UiCommands.TryDequeue(out var c))
         {
             if (c.Kind is ScoutCommandKind.Stop or ScoutCommandKind.ReturnHome)
-                ScoutBus.ServerCommands.Enqueue(new ScoutCommand(c.Kind));
+                ScoutBus.ServerCommands.Enqueue(new ScoutCommand(c.Kind, c.ClientGrid == null ? c.Who : Drones.Everyone));
             else
                 ScoutBus.Tell("Can't start: part of Mining Scout switched off after an error. Restart the game.");
         }
@@ -204,20 +211,26 @@ internal static class ServerScout
                 StartAll(server, c.Position, now);
                 break;
 
+            case ScoutCommandKind.StartMiner:
+                ServerMiner.Start(server, c, now);
+                break;
+
             case ScoutCommandKind.ReturnHome:
                 foreach (var s in Addressed(c.Scout))
                     s.ReturnHome("you asked it to", now);
+                ServerMiner.Command(c, now);
                 break;
 
             case ScoutCommandKind.Stop:
                 foreach (var s in Addressed(c.Scout))
                     s.End("stopped by you - holding position");
+                ServerMiner.Command(c, now);
                 break;
         }
     }
 
     private static List<ScoutShip> Addressed(int number) =>
-        Scouts.Values.Where(s => s.Flying && (number == 0 || s.Number == number)).ToList();
+        Scouts.Values.Where(s => s.Flying && (number is Drones.Everyone or Drones.AllScouts || s.Number == number)).ToList();
 
     /// <summary>Every ship with a Scout Core near <paramref name="near"/>, the closest one first.</summary>
     private static void StartAll(Session server, Vector3D near, double now)
@@ -251,6 +264,8 @@ internal static class ServerScout
         var flying = Scouts.Values.Where(s => s.Flying).ToList();
         if (flying.Any(s => s.Entity == entity))
             return "it is already flying";
+        if (ServerMiner.Flying.Any(m => m.Entity == entity))
+            return "it is out mining - stop that first";
         bool fresh = flying.Count == 0;   // nobody out: this starts a new survey
         // A ship that goes out again keeps its number; otherwise the lowest one that is free.
         int number = fresh ? 1 : Scouts.Values.FirstOrDefault(s => s.Entity == entity)?.Number
@@ -258,7 +273,7 @@ internal static class ServerScout
         try
         {
             _board.Refresh(ScoutBus.Asteroids, ScoutSettingsStore.Current.RangeMeters);
-            if (ScoutShip.Launch(server, entity, grid, name, number, _board, flying, now, out string? why) is not { } scout)
+            if (ScoutShip.Launch(server, entity, grid, name, number, _board, flying.Concat(ServerMiner.Flying).ToList(), now, out string? why) is not { } scout)
             {
                 Log.Write($"\"{name}\" can't start: {why}.");
                 return why;
@@ -275,7 +290,7 @@ internal static class ServerScout
         }
     }
 
-    private static IEnumerable<(Entity Entity, CubeGridComponent Grid)> Ships(Session server)
+    public static IEnumerable<(Entity Entity, CubeGridComponent Grid)> Ships(Session server)
     {
         foreach (var e in server.GetEntitiesOfType<CubeGridComponent>())
             if (e.TryGet<CubeGridComponent>() is { } grid)
@@ -283,7 +298,7 @@ internal static class ServerScout
     }
 
     /// <summary>The ship at this position: what the client calls it isn't known here.</summary>
-    private static (Entity Entity, CubeGridComponent Grid)? FindShip(Session server, Vector3D pos)
+    public static (Entity Entity, CubeGridComponent Grid)? FindShip(Session server, Vector3D pos)
     {
         (Entity, CubeGridComponent)? best = null;
         double bestDist = 10;

@@ -74,7 +74,7 @@ internal sealed class ScoutMission
     public void Start(in ShipState ship, string gridName, double radius, double now)
     {
         Home = ship.Position;
-        _homeAhead = (Vector3D)Vector3.Transform(new Vector3(0, 0, -1), ship.Orientation);
+        _homeAhead = ship.NoseWorld;
         GridName = gridName;
         _board.Join(Number, Home);
         Enter(ScoutPhase.Searching, now);

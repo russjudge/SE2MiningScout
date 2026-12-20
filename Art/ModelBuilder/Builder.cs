@@ -19,14 +19,16 @@ static class Builder
     {
         ["PaintedMetalColorable"] = "be89c5c3-25ce-42e9-93f9-72ba32c3d8a7", ["PaintedMetalDarker"] = "cb933a73-bce4-4224-a7d8-c5083935dac8", ["BrushedMetal"] = "0c3be477-8bff-4e2c-8a0e-d7d842905ae9",
         ["EmissiveGreen"] = "78f2cbaa-112e-4068-99e7-c146d4da58f2", ["EmissiveWhite"] = "8ffced10-c911-4a5a-921f-075ee31ca2cc",
+        ["PaintedMetalYellow"] = "d74fe97a-dbf1-4b0f-8e1b-90f6fa3b1b27",
     };
     static readonly Dictionary<string, string> Broken = new()
     {
         ["PaintedMetalColorable"] = "d8847d2a-cbb3-4982-9036-ee7785cce3c1", ["PaintedMetalDarker"] = "ea15e749-58ce-4ca8-95e2-307af0bd273d", ["BrushedMetal"] = "d2d76bf2-2c7c-4798-8eec-c515c07b84cc",
         ["EmissiveGreen"] = "bcefad69-a79d-498b-97c8-5f2c024cfc52", ["EmissiveWhite"] = "bcefad69-a79d-498b-97c8-5f2c024cfc52",
+        ["PaintedMetalYellow"] = "d74fe97a-dbf1-4b0f-8e1b-90f6fa3b1b27",   // the game has no dented yellow paint
     };
 
-    public static int Run(string fbx, string output)
+    public static int Run(string fbx, string output, string block)
     {
         var physics = VRageHavok.Create((s, m) => { if (s >= Keen.VRage.Library.Diagnostics.LogSeverity.Warning) Console.WriteLine($"  physics {s}: {m}"); });
         // the engine part keeps its services in its own execution context; work inside that one
@@ -36,7 +38,7 @@ static class Builder
         var loader = new ModelProcessorLoader(physics);
         Directory.CreateDirectory(output);
         int bad = 0;
-        foreach (var (kind, name, materials) in new[] { ("NonFractured", "ScoutCore25", Whole), ("Fractured", "ScoutCore25_Fractured", Whole), ("Deformed", "ScoutCore25_Deformed", Broken) })
+        foreach (var (kind, name, materials) in new[] { ("NonFractured", block, Whole), ("Fractured", block + "_Fractured", Whole), ("Deformed", block + "_Deformed", Broken) })
         {
             var lods = new List<ModelData>();
             for (int i = 0; File.Exists(Path.Combine(fbx, kind, name + (i > 0 ? $"_LOD{i}" : "") + ".fbx")); i++)

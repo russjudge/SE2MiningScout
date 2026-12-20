@@ -8,7 +8,7 @@ namespace SE2MiningScout;
 /// <summary>
 /// SE2 prototype: MiningScout.
 ///
-/// The Scout Core (a small block this plugin adds, see Game\ScoutBlock.cs) together with an Ore Detector
+/// The Scout Core (a small block this plugin adds, see Game\CoreBlocks.cs) together with an Ore Detector
 /// turns a ship into a mining scout: from the terminal's "Mining Scout" tab, which only ships with a
 /// Scout Core have, the player sets a range, marker prefix/colour and fuel threshold and presses Start. The server tick then flies
 /// the ship (the same control input a pilot gives, so thrusters/gyros/fuel are real) to every asteroid

@@ -184,7 +184,7 @@ internal sealed class Navigator
         if (last && to.Face is Vector3D face && dist < 60)
             aim = face;
         else if (tight)
-            aim = pos + (Vector3D)Vector3.Transform(new Vector3(0, 0, -1), ship.Orientation) * 1000;
+            aim = pos + ship.NoseWorld * 1000;
 
         // Too fast for what is there: brake in a straight line. Turning while slowing down would swing the
         // ship into whatever is ahead, so only steer toward a blocked direction once slow enough for it.

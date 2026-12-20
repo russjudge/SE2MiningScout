@@ -5,6 +5,9 @@ also has an Ore Detector and the ship becomes a mining scout that flies itself t
 colour and with your name prefix, and comes home when it's done, low on fuel, or damaged. Send out several at once
 and they split up in different directions and share the asteroids between them.
 
+It also adds the **Mining Core**. A ship with one, and drills, becomes a mining drone: it undocks, flies to the ore you
+ticked, mines until its cargo is nearly full, comes home, docks, unloads, and goes out again - until you stop it.
+
 ## Before you run it
 
 This is a prototype plugin, not part of the game. A plugin is code that runs inside Space
@@ -24,6 +27,14 @@ save you care about first.
    colour, then press **Start survey** and watch it go (from the cockpit or outside).
 6. For several scouts: fit out more ships the same way, park them near each other (10 m or more apart is best) and press
    **Start all nearby** on any one of them.
+
+To try a mining drone (see *Mining drones* below for what the ship needs):
+
+1. Build a ship with a **ship drill** pointing forward, thrusters on all six sides, a gyroscope, power/fuel, cargo space and a
+   **connector**, and place a **Mining Core** on it (build menu (G) -> Automation -> Controllers).
+2. Dock it on a connector of your base or carrier, with conveyors from that connector to a cargo container.
+3. Have ore tagged: run a scout first, or put an **Ore Detector** on the drone so it finds ore itself.
+4. Open the drone's terminal (K) -> **Grid** -> **Mining Drone** tab, tick the ore(s), press **Start mining**.
 
 Prefer starting from Steam? Add this to the game's Launch Options instead:
 `-plugins:"C:\full\path\to\SE2MiningScout.dll"`
@@ -71,13 +82,58 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   damaged or destroyed.
 - A status panel at the top left shows what each scout is doing, its fuel level and the marker count.
 
+## Mining drones
+
+- **Mining Core**: a one-cell (25 cm) block like the Scout Core, in the same place in the build menu. Without one a ship has no
+  *Mining Drone* tab. It has to be fully welded; it uses no power.
+- **The ship needs**: a Mining Core, power, at least one working **ship drill**, and thrusters in all six directions. Without
+  one of these Start is refused, and the tab says which.
+  - A **connector** makes it undock, dock and unload by itself. It has to be *docked when you press Start*: that is how it learns
+    where its dock is and which way round it sits there. Started anywhere else, it comes back to that spot and waits for you to
+    empty it.
+  - An **Ore Detector** lets it look at asteroids nobody has tagged. Without one it only goes to ore that is tagged.
+  - The ship bores the way most of its drills point (any of its six directions will do). Drills pointing other ways run as
+    well: a drill clears a ball round its head whichever way it points, so drills on the sides widen the hole for the hull
+    behind them.
+- **Fit the hole.** The ship follows its drills into the rock, so the whole hull has to pass through the hole they cut. The smaller
+  ship drill mines a hole about 3.4 m across and the larger one about 5 m (digging: 5 m and 6 m); side by side they cut one wider
+  hole. When you press Start the plugin works out, from the real shapes of the blocks, whether the hull gets through:
+  - It fits the hole it *mines*: nothing more to it.
+  - It fits only the wider hole the drills *dig*: it backs up and digs itself room as it goes. Digging destroys ore, so it brings
+    home about a third to a half of what is there; the tab tells you when you start.
+  - Some part doesn't get through at all, by that calculation: the tab **warns** you - which block, how far it sticks out, the
+    size of the ship and of the hole - and the ship mines all the same. Where its hull is held up it backs up and digs; if that
+    doesn't free it, it leaves the hole, and after three such holes running it leaves that ore alone. The warning is a
+    calculation, the rock has the last word: a wide tail far behind the drills, for one, is no trouble for ore near the surface.
+- **Which ore**: tick one or several ores in the tab, per ship. So one drone can mine Iron and Nickel while another mines Uranium.
+  The setting is kept under the ship's name, so give each drone its own name.
+- **Where the ore is**: any GPS marker of yours that lies on an asteroid and is named after an ore, or ends with a space and the
+  ore's name (`Iron`, `Scout Iron`, `Vein 3 Uranium`...). That covers every marker a scout places, whatever the prefix, and ones
+  you type in yourself. It goes to the nearest asteroid with ore it wants, within the range set in the tab (measured from its
+  start point). One drone works an asteroid at a time; a second one takes another asteroid or waits.
+- **Untagged asteroids**: a drone with an Ore Detector that has no tagged ore to go to scans the nearest asteroid nobody has
+  tagged or looked at. If it has ore the drone is after, it tags everything it found there, with the prefix and colour set in the
+  tab (and without making duplicates), and mines. If it doesn't, it leaves the asteroid untagged and moves on.
+- **Mining**: beside the asteroid it measures exactly where the ore is and drills parallel holes through it, mining where there
+  is ore and only digging (faster, and nothing goes into the cargo) on the way to it. After the last hole it measures again and
+  goes on until less than about 12 m3 is left, then moves to the next asteroid.
+- **Going home**: when the cargo is as full as you set (default 90%; a full drill counts as a full ship), or fuel is below the
+  level set in the tab. It backs out of the hole, flies home, stops in front of its dock, turns the way it was docked, goes in
+  slowly and connects.
+- **Unloading**: all ore aboard (stone and ice count) is moved through the conveyors to cargo on the other side of the connector.
+  When it is empty it goes out again. If the dock's cargo is full, or there is no conveyor path, it says so in the tab and waits
+  on the dock until the ore is gone, however that happens. Ore is never put into another drone.
+- **Stopping**: *Return home* brings it home to unload and stay. *Stop* holds it where it is. Damage (if that is switched on in
+  the tab) sends it home to stay. Low fuel sends it home to wait: it goes out again when it has been refuelled.
+- The status panel at the top left lists drones that are out, and for a while after each change of what they are doing.
+
 ## Keys
 
-- `NumpadDivide` - while scouts are flying: all return home now - id `returnHome`
-- `NumpadMultiply` - while scouts are flying: all stop and hold position - id `stop`
+- `NumpadDivide` - while scouts or mining drones are out: all return home now - id `returnHome`
+- `NumpadMultiply` - while scouts or mining drones are out: all stop and hold position - id `stop`
 
 To rebind, create `keys.json` next to `SE2MiningScout.dll`, e.g. `{"returnHome": "Keyboard::F6"}`.
-Settings are kept in `scout-settings.json` next to the DLL.
+Settings are kept in `scout-settings.json` next to the DLL, and each drone's ores and cargo level in `miner-settings.json`.
 
 ## Known limits
 
@@ -87,16 +143,29 @@ Settings are kept in `scout-settings.json` next to the DLL.
 - Surveys aren't saved. If you load a world that was saved while scouts were out, they let go of their controls about two
   seconds later and stop where they are: start them again, or fly them home.
 - Scouts are told apart by ship name and place, so give them different names if you want to recognise them in the list.
-- **The Scout Core only exists while this plugin is loaded.** If you load a world without the plugin, the
-  game drops the Scout Cores from it and keeps the rest of each ship; save that world and they are gone for good.
-- Needs working thrusters in all six directions: without them it can't brake every way, so it won't start. It also won't start while
-  docked to a station: undock first.
+- **The Scout Core and the Mining Core only exist while this plugin is loaded.** If you load a world without the plugin, the
+  game drops them from it and keeps the rest of each ship; save that world and they are gone for good.
+- Needs working thrusters in all six directions: without them it can't brake every way, so it won't start. A scout also won't start while
+  docked to a station: undock first (a mining drone starts from its dock).
 - It avoids things it could fly into; it doesn't dodge something that flies into it, except other scouts.
 - Two ships that are attached to each other can't both scout: the second one won't start.
 - It comes back to its start point facing roughly the way it left, but doesn't dock.
 - Loose items, characters and small debris that isn't a grid are ignored.
 - Mining part of a large ore deposit moves the centre of what is left. If it moves more than 80 m, the next
   survey marks it again.
+- Mining drones, further:
+  - A mission isn't saved. Load a world that was saved while drones were out, and they switch their drills off, let go of their
+    controls and stop where they are. Dock them and press Start again.
+  - A drone remembers its dock as a place on the grid it was connected to, so a dock that moves (a carrier) is found again as long
+    as it is still there; it does not chase a dock that is under way.
+  - Markers of ore that has been mined out are not removed. The drone remembers for the session that there is nothing left there.
+  - It mines everything inside the hole it cuts, so stone comes home with the ore.
+  - It has to be able to fly straight out from its connector, about one and a half times its own size, and to turn round
+    there.
+  - Scouts have right of way over mining drones, and a drone with a lower number over one with a higher.
+  - Whether the hull fits the hole is worked out for the ship's own grid only: parts on rotors, pistons or hinges are not
+    counted. The clearance asked for is small (10 cm), and how closely the game cuts rock to a drill's reach has not been
+    measured in play yet - a ship the tab calls fitting may still be held up; then it backs up and digs.
 - Built against Space Engineers 2 4.1.1.97 (Steam). A game update can break it.
 
 ## Logs

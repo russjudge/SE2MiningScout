@@ -11,46 +11,63 @@ using SE2Core;
 namespace SE2MiningScout.Game;
 
 /// <summary>
-/// The Scout Core: a real 25 cm block, added while the game runs. No game file is touched. The block's
-/// definitions, models and icon sit in Content\ScoutCore beside this DLL; when the game asks for the
-/// list of world definitions, ours are merged into it with the same call the game uses to merge mods.
-/// A bad entry in that list would stop every world from loading, so if any stock definition the block
-/// builds on is gone the block is left out and the log says why.
-/// Saves refer to the block by these GUIDs: never change them.
+/// The Scout Core and the Mining Core: real 25 cm blocks, added while the game runs. No game file is touched.
+/// Each block's definitions, models and icon sit in Content\<block> beside this DLL; when the game asks for
+/// the list of world definitions, ours are merged into it with the same call the game uses to merge mods.
+/// A bad entry in that list would stop every world from loading, so if any stock definition the blocks
+/// build on is gone they are left out and the log says why.
+/// Saves refer to the blocks by these GUIDs: never change them.
 /// </summary>
-internal static class ScoutBlock
+internal static class CoreBlocks
 {
     private const string WorldSet = "World";
-    private const string Mount = "se2miningscout";
+
+    /// <summary>One of our blocks: where its files are and which GUIDs are its own.</summary>
+    /// <param name="Stem">The part of its GUIDs before the last three digits.</param>
+    /// <param name="Mount">The name its folder gets in the game's file system.</param>
+    private sealed record Block(string Name, string FolderName, string Prefix, string Stem, string Mount)
+    {
+        public Guid Ours(int id) => new($"{Stem}{id:x3}");
+        public string Folder => Path.Combine(Path.GetDirectoryName(typeof(CoreBlocks).Assembly.Location) ?? AppContext.BaseDirectory, "Content", FolderName);
+        public string File(string suffix) => Prefix + suffix;
+    }
+
+    private static readonly Block Scout = new("Scout Core", "ScoutCore", "ScoutCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e", "se2miningscout");
+    private static readonly Block Miner = new("Mining Core", "MiningCore", "MiningCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e", "se2miningscout-miner");
+    private static readonly Block[] Blocks = { Scout, Miner };
 
     /// <summary>The functional block definition: what a placed Scout Core's Definition.Guid is.</summary>
-    public static readonly Guid BlockId = Ours(0x006);
-    private static readonly Guid ServerCompositionId = Ours(0x004), ClientCompositionId = Ours(0x005);
+    public static readonly Guid ScoutCoreId = Scout.Ours(0x006);
+    /// <summary>The same for a placed Mining Core.</summary>
+    public static readonly Guid MiningCoreId = Miner.Ours(0x006);
 
-    /// <summary>One of our definitions: its file, and the stock template it extends (or, with none, a stock
-    /// definition of the same type to take the type from).</summary>
-    private readonly record struct Entry(int Id, string File, string? Parent);
+    private const int ServerComposition = 0x004, ClientComposition = 0x005;
+
+    /// <summary>One of a block's definitions: its file (after the block's prefix), and the stock template it
+    /// extends (or, with none, a stock definition of the same type to take the type from).</summary>
+    private readonly record struct Entry(int Id, string Suffix, string? Parent);
 
     private static readonly Entry[] Definitions =
     {
-        new(0x001, "ScoutCore25.def", "3d1ed69d-e474-49c2-8d3c-7810710cd9f0"),
-        new(0x002, "ScoutCore25_Server.def", "69d6b4d6-589d-405d-b25a-fb45a99b3ac9"),
-        new(0x003, "ScoutCore25_Client.def", "b43855d8-9780-4343-9a5c-7d03c6973629"),
-        new(0x004, "ScoutCore25_ServerComposition.def", "5c2e1b3e-f111-4918-8fcf-09c9ac0b42d3"),
-        new(0x005, "ScoutCore25_ClientComposition.def", "dd94c0be-8cf1-4518-9c45-36c71f659a69"),
-        new(0x006, "ScoutCore25_FunctionalBlockDefinition.def", "ea3505ef-f162-4e25-8af3-eba6e68a186a"),
-        new(0x007, "ScoutCore25_BlockModelDefinition.def", "f104e970-bdcc-4a09-892d-8cc96e039998"),
-        new(0x008, "ScoutCore25_CubeBlockRecipeDefinition.def", "eef8dd23-6600-4fc8-bebb-3c50d3d34e37"),
-        new(0x009, "ScoutCore25_BlockKindDefinition.def", null),
-        new(0x00a, "ScoutCore25_BlockGroupDefinition.def", null),
+        new(0x001, ".def", "3d1ed69d-e474-49c2-8d3c-7810710cd9f0"),
+        new(0x002, "_Server.def", "69d6b4d6-589d-405d-b25a-fb45a99b3ac9"),
+        new(0x003, "_Client.def", "b43855d8-9780-4343-9a5c-7d03c6973629"),
+        new(ServerComposition, "_ServerComposition.def", "5c2e1b3e-f111-4918-8fcf-09c9ac0b42d3"),
+        new(ClientComposition, "_ClientComposition.def", "dd94c0be-8cf1-4518-9c45-36c71f659a69"),
+        new(0x006, "_FunctionalBlockDefinition.def", "ea3505ef-f162-4e25-8af3-eba6e68a186a"),
+        new(0x007, "_BlockModelDefinition.def", "f104e970-bdcc-4a09-892d-8cc96e039998"),
+        new(0x008, "_CubeBlockRecipeDefinition.def", "eef8dd23-6600-4fc8-bebb-3c50d3d34e37"),
+        new(0x009, "_BlockKindDefinition.def", null),
+        new(0x00a, "_BlockGroupDefinition.def", null),
     };
 
+    /// <summary>Files that aren't definitions; {0} is the block's prefix.</summary>
     private static readonly (int Id, string File)[] Resources =
     {
-        (0x010, "Models/ScoutCore25.vrm"),
-        (0x011, "Models/ScoutCore25_Fractured.vrm"),
-        (0x012, "Models/ScoutCore25_Deformed.vrm"),
-        (0x013, "ScoutCore25_Icon.png"),
+        (0x010, "Models/{0}.vrm"),
+        (0x011, "Models/{0}_Fractured.vrm"),
+        (0x012, "Models/{0}_Deformed.vrm"),
+        (0x013, "{0}_Icon.png"),
     };
 
     /// <summary>Stock world definitions our files point at.</summary>
@@ -74,19 +91,20 @@ internal static class ScoutBlock
     private static MethodBase? _fileHandle;
     private static PropertyInfo? _nativeFiles;
 
-    private static string Folder => Path.Combine(Path.GetDirectoryName(typeof(ScoutBlock).Assembly.Location) ?? AppContext.BaseDirectory, "Content", "ScoutCore");
-
-    private static Guid Ours(int id) => new($"5c0d7a10-3e52-4b6f-9a41-6d1f0c25e{id:x3}");
+    /// <summary>Every file of a block, with the GUID it is known by.</summary>
+    private static IEnumerable<(int Id, string File)> Files(Block b) =>
+        Definitions.Select(d => (d.Id, b.File(d.Suffix))).Concat(Resources.Select(r => (r.Id, string.Format(r.File, b.Prefix))));
 
     public static void Declare(Feature f)
     {
-        f.Postfix(typeof(ProjectBasedDefinitionSetManagerComponent), "GetDefinitionLocator", typeof(ScoutBlock), nameof(LocatorPostfix));
-        f.Postfix("Keen.Game2.Simulation.GameSystems.Progression.ProgressionSessionComponent", "IsBlockUnlocked", typeof(ScoutBlock), nameof(UnlockedPostfix));
+        f.Postfix(typeof(ProjectBasedDefinitionSetManagerComponent), "GetDefinitionLocator", typeof(CoreBlocks), nameof(LocatorPostfix));
+        f.Postfix("Keen.Game2.Simulation.GameSystems.Progression.ProgressionSessionComponent", "IsBlockUnlocked", typeof(CoreBlocks), nameof(UnlockedPostfix));
         _mountedLists = f.NeedField(typeof(ProjectBasedDefinitionSetManagerComponent), "_mountedLists");
         _fileHandle = f.NeedMethod(typeof(FileHandle), "CreateNormalizedFileHandle", new[] { typeof(RootPath), typeof(string) });
         _nativeFiles = f.NeedProperty("Keen.VRage.Library.Filesystem.NativeFileSystem", "Instance");
-        foreach (var name in Definitions.Select(d => d.File).Concat(Resources.Select(r => r.File)))
-            f.Need($"file Content\\ScoutCore\\{name}", () => File.Exists(Path.Combine(Folder, name)));
+        foreach (var b in Blocks)
+            foreach (var (_, name) in Files(b))
+                f.Need($"file Content\\{b.FolderName}\\{name}", () => File.Exists(Path.Combine(b.Folder, name)));
     }
 
     /// <summary>The game is about to load a definition set (a worker thread, at the main menu and again
@@ -96,17 +114,21 @@ internal static class ScoutBlock
         if (setName != WorldSet)
             return;
         var stock = __result;
-        __result = Hooks.Block.Run(() => { lock (Gate) return WithOurBlock(__instance) ?? stock; }, stock);
+        __result = Hooks.Block.Run(() => { lock (Gate) return WithOurBlocks(__instance) ?? stock; }, stock);
     }
 
-    /// <summary>In survival the block needs no research, like the Control Panel.</summary>
+    /// <summary>In survival the blocks need no research, like the Control Panel.</summary>
     private static void UnlockedPostfix(EntityCompositeDefinition block, ref bool __result)
     {
-        if (!__result && block != null && (block.Guid == ServerCompositionId || block.Guid == ClientCompositionId))
-            __result = true;
+        if (__result || block == null)
+            return;
+        Guid g = block.Guid;
+        foreach (var b in Blocks)
+            if (g == b.Ours(ServerComposition) || g == b.Ours(ClientComposition))
+                __result = true;
     }
 
-    private static IDefinitionObjectBuilderLocator? WithOurBlock(ProjectBasedDefinitionSetManagerComponent manager)
+    private static IDefinitionObjectBuilderLocator? WithOurBlocks(ProjectBasedDefinitionSetManagerComponent manager)
     {
         var world = ((Dictionary<string, DefinitionList>)_mountedLists!.GetValue(manager)!)[WorldSet];
         var stock = world.Definitions;
@@ -115,48 +137,53 @@ internal static class ScoutBlock
             .Where(g => !stock.ContainsKey(Guid.Parse(g))).ToList();
         if (missing.Count > 0)
         {
-            Log.Write($"Scout Core left out: this game build no longer has {string.Join(", ", missing)}. The block won't be in this world.");
+            Log.Write($"Scout Core and Mining Core left out: this game build no longer has {string.Join(", ", missing)}. The blocks won't be in this world.");
             return null;
         }
-        if (Definitions.Any(d => stock.ContainsKey(Ours(d.Id))))
+        if (Blocks.Any(b => Definitions.Any(d => stock.ContainsKey(b.Ours(d.Id)))))
             return null; // already in the list
 
-        RegisterFiles();
+        foreach (var b in Blocks)
+            RegisterFiles(b);
 
         var entries = new List<DefinitionLoadingData>();
         foreach (var d in Definitions)
         {
             if (d.Parent == null)
             {
-                entries.Add(new DefinitionLoadingData(Ours(d.Id), d.File.Contains("Kind") ? typeof(BlockKindDefinition) : typeof(BlockGroupDefinition)));
+                foreach (var b in Blocks)
+                    entries.Add(new DefinitionLoadingData(b.Ours(d.Id), d.Suffix.Contains("Kind") ? typeof(BlockKindDefinition) : typeof(BlockGroupDefinition)));
                 continue;
             }
-            // Ours is one more copy of the stock template, and the template has to list it as one.
+            // Ours are more copies of the stock template, and the template has to list them as such: one entry
+            // for the template with all of them, as a list can't hold the same definition twice.
             var parent = stock[Guid.Parse(d.Parent)];
-            entries.Add(new DefinitionLoadingData(Ours(d.Id), parent.Type, PartialDefinitionKind.Copy, parent.Guid));
-            entries.Add(new DefinitionLoadingData(parent.Guid, parent.Type, [], [Ours(d.Id)], parent.PartialKind, parent.BaseGuid, parent.Flags));
+            foreach (var b in Blocks)
+                entries.Add(new DefinitionLoadingData(b.Ours(d.Id), parent.Type, PartialDefinitionKind.Copy, parent.Guid));
+            entries.Add(new DefinitionLoadingData(parent.Guid, parent.Type, [], [.. Blocks.Select(b => b.Ours(d.Id))], parent.PartialKind, parent.BaseGuid, parent.Flags));
         }
         var merged = world.MergeWith(new DefinitionList(entries.ToArray()), out _);
-        Log.Write($"Scout Core added to the world's blocks ({stock.Count} -> {merged.Definitions.Count} definitions).");
+        Log.Write($"Scout Core and Mining Core added to the world's blocks ({stock.Count} -> {merged.Definitions.Count} definitions).");
         return new DefinitionListLocator(merged);
     }
 
-    /// <summary>Makes Content\ScoutCore readable through the game's own file system and names each file's GUID.</summary>
-    private static void RegisterFiles()
+    /// <summary>Makes a block's folder readable through the game's own file system and names each file's GUID.</summary>
+    private static void RegisterFiles(Block b)
     {
         var content = ContentStorageManager.Instance;
         var cache = Singleton<FileSystem>.Instance.ContentCache;
-        if (!content.FileExists(Path.Combine(Mount, Definitions[0].File)))
-            content.MountPath(Mount, new LocalFileReader(Folder, (IFileReader)_nativeFiles!.GetValue(null)!), ignoreCaches: true);
-        foreach (var (id, file) in Definitions.Select(d => (d.Id, d.File)).Concat(Resources))
+        if (!content.FileExists(Path.Combine(b.Mount, b.File(Definitions[0].Suffix))))
+            content.MountPath(b.Mount, new LocalFileReader(b.Folder, (IFileReader)_nativeFiles!.GetValue(null)!), ignoreCaches: true);
+        foreach (var (id, file) in Files(b))
         {
-            Guid guid = Ours(id);
+            Guid guid = b.Ours(id);
             var handle = new ResourceHandle(in guid);
             if (!cache.TryTranslateResourceHandle(handle, out _))
-                cache.SetMapping(handle, (FileHandle)_fileHandle!.Invoke(null, new object[] { RootPath.Content, Path.Combine(Mount, file) })!);
+                cache.SetMapping(handle, (FileHandle)_fileHandle!.Invoke(null, new object[] { RootPath.Content, Path.Combine(b.Mount, file) })!);
         }
     }
 
-    /// <summary>For the log: is the block really there once a world is running?</summary>
-    public static bool InWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(BlockId, out Definition? _);
+    /// <summary>For the log: are the blocks really there once a world is running?</summary>
+    public static bool ScoutCoreInWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(ScoutCoreId, out Definition? _);
+    public static bool MiningCoreInWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(MiningCoreId, out Definition? _);
 }

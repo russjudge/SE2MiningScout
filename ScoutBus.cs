@@ -70,18 +70,35 @@ internal sealed record Notice(string Text, DateTime At)
 
 internal enum ScoutCommandKind
 {
-    /// <summary>Start the ship at the given position.</summary>
+    /// <summary>Start the ship at the given position as a scout.</summary>
     Start,
     /// <summary>Start every ship with a Scout Core near the given position.</summary>
     StartAll,
     ReturnHome,
     Stop,
+    /// <summary>Start the ship at the given position as a mining drone.</summary>
+    StartMiner,
+}
+
+/// <summary>Who a ReturnHome or Stop is for, when it isn't one ship.</summary>
+internal static class Drones
+{
+    public const int Everyone = 0, AllScouts = -1, AllMiners = -2;
+    /// <summary>Miners are numbered from here, so every scout has right of way over every miner.</summary>
+    public const int FirstMiner = 101;
+    public static bool IsMiner(int number) => number >= FirstMiner;
 }
 
 /// <summary>Client tick -> server tick.</summary>
-/// <param name="Scout">For ReturnHome and Stop: which scout; 0 = all of them.</param>
-/// <param name="Position">For Start and StartAll.</param>
+/// <param name="Scout">For ReturnHome and Stop: the scout's or miner's number, or one of <see cref="Drones"/>.</param>
+/// <param name="Position">For the Start commands.</param>
 internal readonly record struct ScoutCommand(ScoutCommandKind Kind, int Scout = 0, Vector3D Position = default, string GridName = "");
+
+/// <summary>UI -> client tick.</summary>
+/// <param name="ClientGrid">The ship the terminal is open on (opaque here); null = not one ship but <paramref name="Who"/>.</param>
+/// <param name="Who">For ReturnHome and Stop. Without a ship: one of <see cref="Drones"/>. With a ship: which of its
+/// jobs is meant, <see cref="Drones.AllScouts"/> or <see cref="Drones.AllMiners"/>.</param>
+internal readonly record struct UiCommand(ScoutCommandKind Kind, object? ClientGrid, int Who = Drones.Everyone);
 
 /// <summary>
 /// Hand-off points between the three threads involved:
@@ -95,9 +112,7 @@ internal static class ScoutBus
     /// <summary>"Start all" takes ships this far around the one whose terminal is open, in metres.</summary>
     public const double FleetRange = 2500;
 
-    /// <summary>UI -> client tick. ClientGrid is the ship the terminal is open on (opaque here); for ReturnHome and
-    /// Stop, null means every scout.</summary>
-    public static readonly ConcurrentQueue<(ScoutCommandKind Kind, object? ClientGrid)> UiCommands = new();
+    public static readonly ConcurrentQueue<UiCommand> UiCommands = new();
 
     public static readonly ConcurrentQueue<ScoutCommand> ServerCommands = new();
 
@@ -112,6 +127,22 @@ internal static class ScoutBus
     private static volatile Notice _notice = SE2MiningScout.Notice.None;
     private static volatile object? _viewedGrid;
     private static volatile ViewedShip _viewed = ViewedShip.None;
+    private static volatile MinerFleet _miners = MinerFleet.None;
+    private static volatile IReadOnlyList<Marker> _markers = Array.Empty<Marker>();
+    private static volatile IReadOnlyList<string> _oreNames = Array.Empty<string>();
+
+    /// <summary>The mining drones. Published by the server tick.</summary>
+    public static MinerFleet Miners { get => _miners; set => _miners = value; }
+
+    /// <summary>The player's GPS markers, for the miners to find tagged ore by. Published by the client tick
+    /// while there are miners, or a miner's terminal page is open.</summary>
+    public static IReadOnlyList<Marker> Markers { get => _markers; set => _markers = value; }
+
+    /// <summary>Every ore an Ore Detector can find, as scans name them ("Iron"). Published by the server tick.</summary>
+    public static IReadOnlyList<string> OreNames { get => _oreNames; set => _oreNames = value; }
+
+    /// <summary>Scouts and miners that are out, together.</summary>
+    public static int Busy => _fleet.Flying + _miners.Active;
 
     /// <summary>Asteroids the client currently has streamed in (published by the client tick).</summary>
     public static IReadOnlyList<AsteroidInfo> Asteroids { get => _asteroids; set => _asteroids = value; }
@@ -126,16 +157,78 @@ internal static class ScoutBus
     /// <summary>The client grid whose terminal tab is open (so the client tick can describe it).</summary>
     public static object? ViewedGrid { get => _viewedGrid; set => _viewedGrid = value; }
 
+    private static object? _viewer;
+
+    /// <summary>A terminal tab for a ship came up. UI thread.</summary>
+    public static void View(object tab, object? grid)
+    {
+        _viewer = tab;
+        _viewedGrid = grid;
+    }
+
+    /// <summary>... and went away. A ship with both cores has two tabs, and the one coming up may do so before the
+    /// other is gone: only the tab that is up may clear the ship.</summary>
+    public static void Unview(object tab)
+    {
+        if (!ReferenceEquals(_viewer, tab))
+            return;
+        _viewer = null;
+        _viewedGrid = null;
+    }
+
     /// <summary>Client tick's description of <see cref="ViewedGrid"/>.</summary>
     public static ViewedShip Viewed { get => _viewed; set => _viewed = value; }
 }
 
-/// <summary>What the terminal tab shows about the ship it is open on.</summary>
+/// <summary>What the terminal tabs show about the ship they are open on.</summary>
 /// <param name="Grid">The client grid this is about.</param>
 /// <param name="Info">"Ore Detector: ready" etc.</param>
 /// <param name="Scout">Its number if it is one of the scouts in <see cref="ScoutBus.Fleet"/>, else 0.</param>
 /// <param name="ReadyNearby">Ships "Start all" would start, this one included.</param>
-internal sealed record ViewedShip(object? Grid, string Info, int Scout, int ReadyNearby)
+/// <param name="MinerInfo">The same as <paramref name="Info"/> for the Mining Drone page.</param>
+/// <param name="Miner">Its number if it is one of the miners in <see cref="ScoutBus.Miners"/>, else 0.</param>
+/// <param name="Name">The ship's name: a miner's own settings are kept by it.</param>
+internal sealed record ViewedShip(object? Grid, string Info, int Scout, int ReadyNearby, string MinerInfo = "", int Miner = 0, string Name = "")
 {
     public static readonly ViewedShip None = new(null, "", 0, 0);
+}
+
+internal enum MinerPhase { Idle, Waiting, Undocking, Travelling, Surveying, Approaching, Boring, Retreating, Returning, Docking, Unloading, Home, Stopped }
+
+/// <summary>What one mining drone is doing, for the terminal tab and the HUD. Immutable snapshot.</summary>
+/// <param name="Number">101 for the first miner, and so on.</param>
+/// <param name="Since">When it got into this phase.</param>
+/// <param name="CargoPercent">How full its ore space is.</param>
+/// <param name="Trips">Loads it has brought home.</param>
+internal sealed record MinerStatus(
+    int Number,
+    string GridName,
+    Vector3D Position,
+    double Speed,
+    MinerPhase Phase,
+    DateTime Since,
+    string Headline,
+    string Detail,
+    string Ores,
+    double CargoPercent,
+    double FuelPercent,
+    int Trips)
+{
+    /// <summary>Still at work, also while it sits on its dock waiting for something.</summary>
+    public bool Active => Phase is not (MinerPhase.Idle or MinerPhase.Home or MinerPhase.Stopped);
+    /// <summary>Away from its start point.</summary>
+    public bool Out => Active && Phase is not (MinerPhase.Waiting or MinerPhase.Unloading);
+    public int Label => Number - Drones.FirstMiner + 1;
+}
+
+/// <summary>All mining drones, the ones that have stopped included until they start again. Immutable snapshot.</summary>
+internal sealed record MinerFleet(IReadOnlyList<MinerStatus> Miners)
+{
+    public static readonly MinerFleet None = new(Array.Empty<MinerStatus>());
+    public int Active => Miners.Count(m => m.Active);
+
+    /// <summary>The miner that is this ship (see <see cref="FleetStatus.Find"/>).</summary>
+    public MinerStatus? Find(string gridName, Vector3D position) => Miners
+        .Where(m => m.GridName == gridName && Vector3D.Distance(m.Position, position) < 5 + m.Speed * 0.5)
+        .MinBy(m => Vector3D.Distance(m.Position, position));
 }

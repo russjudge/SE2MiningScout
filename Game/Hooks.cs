@@ -1,6 +1,7 @@
 using System.Reflection;
 using HarmonyLib;
 using Keen.Game2.Client.UI.TerminalScreen;
+using Keen.Game2.Simulation.WorldObjects.Tools.Voxels;
 using Keen.VRage.DCS.Scenes;
 using SE2Core;
 
@@ -12,28 +13,38 @@ namespace SE2MiningScout.Game;
 ///
 ///   Block      - the Scout Core block, added to the game's world definitions as they load.
 ///   Autopilot  - Scene.Tick postfix: server tick flies the ships + scans ore.
+///   Mining     - the mining drones, on the same server tick after the scouts. A feature of its own: a change to
+///                the game's drills switches off mining only.
 ///   Client     - the same hook on the client's scene: lists asteroids, passes on commands. A feature of its own, so
 ///                errors in it can't switch off the autopilot while ships are flying.
 ///   Tab        - "Mining Scout" sub-tab in the terminal of a ship with a Scout Core (settings + Start/Return/Stop).
+///   DroneTab   - "Mining Drone" sub-tab in the terminal of a ship with a Mining Core.
 ///   Markers    - GPS markers for ore finds (public API, no patch).
 ///   Hud        - status panel on screen while scouts are busy, plus the hotkeys.
 /// </summary>
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Block = null!, Autopilot = null!, Client = null!, Tab = null!, Markers = null!, Hud = null!;
+    public static Feature Block = null!, Autopilot = null!, Mining = null!, Client = null!, Tab = null!, DroneTab = null!, Markers = null!, Hud = null!;
 
     internal static PropertyInfo? SubScreensProperty;
     internal static FieldInfo? SubScreenHeaderField;
+    /// <summary>DrillComponent.GetShapeArgs(bool primary): the ball a drill clears and where it is, as the drill itself works it out.</summary>
+    internal static MethodBase? DrillShape;
 
     public static void Declare()
     {
-        Block = Feature.Define("Scout Core block", ScoutBlock.Declare);
+        Block = Feature.Define("Scout Core and Mining Core blocks", CoreBlocks.Declare);
 
         Autopilot = Feature.Define("Scout autopilot", f =>
         {
             f.Postfix(typeof(Scene), "Tick", typeof(Hooks), nameof(SceneTickPostfix));
         });
+
+        Mining = Feature.Define("Mining drones", f =>
+        {
+            DrillShape = f.NeedMethod(typeof(DrillComponent), "GetShapeArgs", new[] { typeof(bool) });
+        }, Autopilot);
 
         Client = Feature.Define("Asteroid list and commands", _ => { }, Autopilot);
 
@@ -44,6 +55,8 @@ internal static class Hooks
             SubScreenHeaderField = f.NeedField(typeof(TerminalSubScreen), "<LocalizedHeader>k__BackingField");
         }, Client, Block);
 
+        DroneTab = Feature.Define("Mining Drone terminal tab", _ => { }, Tab, Mining);
+
         Markers = Feature.Define("Ore GPS markers", _ => { }, Client);
 
         Hud = Feature.Define("HUD status and hotkeys", _ => { }, Client);
@@ -53,7 +66,10 @@ internal static class Hooks
     public static void Tick()
     {
         if (Sessions.Server == null)
-            ScoutBus.Fleet = FleetStatus.None;   // back in the menu: the scouts are gone with their world
+        {
+            ScoutBus.Fleet = FleetStatus.None;   // back in the menu: the scouts and miners are gone with their world
+            ScoutBus.Miners = MinerFleet.None;
+        }
         Hud.Run(ScoutHud.EnsureInstalled);
     }
 
@@ -64,6 +80,7 @@ internal static class Hooks
         if (server != null && ReferenceEquals(__instance, server.Scene))
         {
             Autopilot.Run(() => ServerScout.Tick(server));
+            Mining.Run(() => ServerMiner.Tick(server));
             return;
         }
         var client = Sessions.Client;
@@ -74,5 +91,6 @@ internal static class Hooks
     private static void TerminalCtorPostfix(TerminalScreenViewModel __instance)
     {
         Tab.Run(() => ScoutTab.AddTo(__instance));
+        DroneTab.Run(() => MinerTab.AddTo(__instance));
     }
 }

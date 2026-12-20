@@ -36,6 +36,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
     private readonly Session _server;
     private readonly Entity _ship;
     private readonly CubeGridComponent _grid;
+    private readonly Vector3 _middle;          // the point positions are given for, grid local (ShipControl.Middle)
     private readonly List<DEntity> _own = new();
     private readonly HashSet<Entity> _ownEntities = new();
     private readonly HashSet<string> _ignoredKinds = new();
@@ -44,36 +45,44 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
     private BoundingBox _bounds;
     private int _physicsFailures, _sweepsToSkip, _hitsLogged;
     private bool _rocksFailed;
+    private bool _hullOnly;                    // ClearOut is asking: the ship's whole box or nothing
     private int _otherGrids;
 
-    /// <summary>Metres from the ship's position to its furthest corner (all its connected grids).</summary>
+    /// <summary>Metres from the ship's middle to its furthest corner (all its connected grids).</summary>
     public double ShipRadius { get; private set; } = 10;
     /// <summary>The ship and every grid attached to it.</summary>
     public IReadOnlyCollection<Entity> Own => _ownEntities;
     /// <summary>Other ships and stations, and the asteroids the server has loaded (near any ship).</summary>
     public IReadOnlyList<Obstacle> Others { get; private set; } = Array.Empty<Obstacle>();
-    public string Summary => $"radius {ShipRadius:0.0} m, {_own.Count} grid(s), {_otherGrids} other ship(s)/station(s) and {_rocks.Count} asteroid(s) near";
+    public string Summary => $"radius {ShipRadius:0.0} m round its middle ({_bounds.Max.X - _bounds.Min.X:0.#} x {_bounds.Max.Y - _bounds.Min.Y:0.#} x {_bounds.Max.Z - _bounds.Min.Z:0.#} m, {_middle.Length():0.#} m from the grid's origin), {_own.Count} grid(s), {_otherGrids} other ship(s)/station(s) and {_rocks.Count} asteroid(s) near";
 
-    public ShipProbe(Session server, Entity ship, CubeGridComponent grid)
+    public ShipProbe(Session server, Entity ship, CubeGridComponent grid, Vector3 middle)
     {
         _server = server;
         _ship = ship;
         _grid = grid;
+        _middle = middle;
     }
 
     /// <summary>A docked ship and its station count as one ship, so the scout would be as big as the station.</summary>
     public bool AttachedToStation => _ownEntities.Any(e => e.Components.OfType<GridPhysicsComponent>().Any(p => p.GridMotionType == BodyArgs.Motion.Static));
 
     /// <summary>Once a second: the ship's size, what else is around.</summary>
-    /// <param name="scouts">Scouts that are flying. They aren't listed in <see cref="Others"/>: the mission knows them.</param>
-    public void Refresh(IEnumerable<ScoutShip> scouts)
+    /// <param name="scouts">Scouts and miners that are out. They aren't listed in <see cref="Others"/>: the mission knows them.</param>
+    /// <param name="shipOnly">The ship is docked: what it is attached to is not part of it (a miner's dock stays an
+    /// obstacle like any other, for itself and for everyone else).</param>
+    public void Refresh(IEnumerable<IDrone> scouts, bool shipOnly = false)
     {
         var flying = scouts.SelectMany(s => s.Grids).ToHashSet();
         WorldTransform wt = _ship.Data.GetWorldTransform();
         _own.Clear();
         _ownEntities.Clear();
-        var bounds = new BoundingBoxD(new Vector3D(-1, -1, -1), new Vector3D(1, 1, 1));
-        foreach (var g in _grid.GetAllGridsInShip().Append(_ship).Distinct().ToList())
+        // The box round the ship's blocks, measured from its middle. (Not from the grid's origin, and not made
+        // to include it: on a ship whose first block is long gone the origin is far outside the hull, and a box
+        // reaching that far has half the dock inside it.)
+        var bounds = BoundingBoxD.CreateInvalid();
+        bool measured = false;
+        foreach (var g in (shipOnly ? Enumerable.Empty<Entity>() : _grid.GetAllGridsInShip()).Append(_ship).Distinct().ToList())
         {
             _own.Add(g.DEntity);
             _ownEntities.Add(g);
@@ -81,8 +90,11 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
                 continue;
             WorldTransform gt = g.Data.GetWorldTransform();
             foreach (var corner in Corners(bb.BoundingBox))
-                bounds = bounds.Include(WorldTransform.TransformInv(WorldTransform.Transform(corner, gt), wt));
+                bounds = bounds.Include(WorldTransform.TransformInv(WorldTransform.Transform(corner, gt), wt) - (Vector3D)_middle);
+            measured = true;
         }
+        if (!measured)
+            bounds = new BoundingBoxD(new Vector3D(-1, -1, -1), new Vector3D(1, 1, 1));
         ShipRadius = Corners(new BoundingBox((Vector3)bounds.Min, (Vector3)bounds.Max)).Max(c => c.Length());
         var box = new BoundingBox((Vector3)bounds.Min, (Vector3)bounds.Max);
         if (_box == null || (box.Min - _bounds.Min).Length() > 0.25f || (box.Max - _bounds.Max).Length() > 0.25f)
@@ -91,10 +103,10 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
             _bounds = box;
             // A little smaller than the ship, so resting against a dock doesn't count as already inside it.
             var physics = _server.Get<IPhysics>();
-            Vector3 middle = (box.Min + box.Max) * 0.5f, half = (box.Max - box.Min) * 0.5f;
-            _box = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half * 0.92f));
-            _core = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half * 0.7f));
-            _wideBox = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(middle, half + new Vector3(WideMargin, WideMargin, WideMargin)));
+            Vector3 centre = (box.Min + box.Max) * 0.5f, half = (box.Max - box.Min) * 0.5f;
+            _box = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(centre, half * 0.92f));
+            _core = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(centre, half * 0.7f));
+            _wideBox = physics.AllocateCollider<BoxColliderArgs>(new BoxColliderArgs(centre, half + new Vector3(WideMargin, WideMargin, WideMargin)));
         }
 
         var others = new List<Obstacle>();
@@ -112,6 +124,39 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         _otherGrids = others.Count;
         others.AddRange(_rocks.Select(r => new Obstacle(r.Info.Key, r.Info.Center, r.Info.Radius)));
         Others = others;
+    }
+
+    /// <summary>
+    /// Leaving a dock, the ship's box may start with a piece of the dock inside it - a connector set back into
+    /// the hull has the dock's arm reaching in - and a sweep that starts like that says "no room at all" whichever
+    /// way it goes. So step out along the way it leaves until the box is free, and count the room from there.
+    /// Only for a short way: a box that is still in something after that isn't leaving it, it is going through it.
+    /// </summary>
+    public double ClearOut(Vector3D from, Vector3D dir, double length)
+    {
+        Vector3 local = (Vector3)WorldTransform.TransformDirectionInv(dir, _ship.Data.GetWorldTransform());
+        Vector3 size = _bounds.Max - _bounds.Min;
+        double through = Math.Abs(local.X) * size.X + Math.Abs(local.Y) * size.Y + Math.Abs(local.Z) * size.Z;
+        double most = Math.Min(Math.Min(6, through * 0.4), length);
+        _sweepsToSkip = 0;   // this look can't be left to the rock test alone
+        for (double moved = 0; moved <= most; moved += 0.5)
+        {
+            double clear;
+            string? what;
+            _hullOnly = true;
+            try { clear = Clear(from + dir * moved, dir, length - moved, 0, out what); }
+            finally { _hullOnly = false; }
+            if (clear > 0.05 || what == null)
+            {
+                if (moved > 0)
+                    Log.Write($"Look-ahead: leaving the dock, the ship's box is clear of it after {moved:0.0} m; {clear:0.0} m of room from there.");
+                return moved + clear;
+            }
+        }
+        // Can't tell with the whole box. It came in this way, so go by what the ship's core has ahead of it.
+        double core = Clear(from + dir * most, dir, length - most, 0, out string? ahead);
+        Log.Write($"Look-ahead: leaving the dock, the ship's box is still in something after {most:0.0} m that way; its core has {core:0.0} m of room from there{(ahead != null ? $" (to {ahead})" : "")}.");
+        return most + core;
     }
 
     public double Clear(Vector3D from, Vector3D dir, double length, double margin, out string? what)
@@ -232,7 +277,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
         double clear = Sweep(_box, from, dir, length, out what);
         // Resting against something counts as a hit whichever way it moves, also straight away from it. Then ask
         // again for the ship's core: that still sees what is really ahead.
-        return clear < 0.05 && what != null ? Sweep(_core, from, dir, length, out what) : clear;
+        return clear < 0.05 && what != null && !_hullOnly ? Sweep(_core, from, dir, length, out what) : clear;
     }
 
     private double Sweep(IPhysicsCollider? box, Vector3D from, Vector3D dir, double length, out string? what)
@@ -264,7 +309,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
             if (what != null)
             {
                 double travel = Math.Clamp(hit.Fraction, 0, 1) * length;   // 0..1 of Direction, as the game's camera reads it
-                if (_hitsLogged < 3)
+                if (_hitsLogged < 3 && !_hullOnly)   // ClearOut says what it found itself
                 {
                     _hitsLogged++;
                     Log.Write($"Look-ahead: sweep hit {what} after {travel:0.0} of {length:0.0} m (fraction {hit.Fraction:0.000}, contact {Vector3D.Distance(hit.Position, from):0.0} m from the ship's centre).");

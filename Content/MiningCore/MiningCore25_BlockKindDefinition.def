@@ -1,0 +1,20 @@
+{
+  "$Bundles": {
+    "Game2": "2.3.0.1331",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "2.3.0.1331"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.StreamedUI.Categories.BlockKindDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e009",
+    "Name": "Mining Core",
+    "Description": "The brain of a mining drone. With drills on the same ship it flies the ship to the ore you choose, mines until the cargo is nearly full, brings the ore home and goes out again. Set it up on the Mining Drone page of the ship's terminal.",
+    "OrderingPriority": 0,
+    "BlockGroups": [
+      {
+        "Key": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26f050",
+        "Value": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e00a"
+      }
+    ]
+  }
+}

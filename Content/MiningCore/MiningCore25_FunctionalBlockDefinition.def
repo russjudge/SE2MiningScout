@@ -1,0 +1,23 @@
+{
+  "$Bundles": {
+    "Game2": "2.3.0.1331",
+    "System.Runtime": "1.0.0.0",
+    "VRage": "2.3.0.1331"
+  },
+  "$Type": "Game2:Keen.Game2.Simulation.WorldObjects.CubeBlocks.FunctionalBlockDefinitionObjectBuilder",
+  "$Value": {
+    "Guid": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e006",
+    "UIData": {
+      "Name": "Mining Core",
+      "Icon": "{G}5c0d7a10-3e52-4b6f-9a41-6d1f0c26e013"
+    },
+    "MountPointGeneratorSettings": {
+      "Directions": "Forward, Left, Right, Up, Down"
+    },
+    "Density": "3dca2cf9-e9b5-4df4-99ed-f7d12f2fce7b",
+    "Recipe": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e008",
+    "RecipeEfficiency": "30e09afc-4437-49fe-aff5-54553d05d3c4",
+    "BlockKind": "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e009",
+    "PCU": 5
+  }
+}
