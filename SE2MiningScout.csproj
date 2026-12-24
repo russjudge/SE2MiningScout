@@ -34,8 +34,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/russjudge/SE2MiningScout</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
     <PackageReleaseNotes>- Moved status data to a block instead of the playing window.  Add block to a grid and point it at a display to watch.
 - Moved all settings to the new blocks to their properties under the Control tab, instead of using a newly created tab.</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

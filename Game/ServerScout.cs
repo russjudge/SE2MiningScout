@@ -60,6 +60,13 @@ internal static class ServerScout
         return new ScoutsSave { Board = _board.Save(), Scouts = saved.Concat(ToResume).ToList() };
     }
 
+    /// <summary>The world is gone or the game is quitting: frees what the drones hold outside the world, only that.</summary>
+    public static void DropProbes()
+    {
+        foreach (var s in Scouts.Values.ToList())
+            s.DropProbe();
+    }
+
     /// <summary>Never throws: whatever goes wrong, no ship may be left flying on its last input.</summary>
     public static void Tick(Session server)
     {

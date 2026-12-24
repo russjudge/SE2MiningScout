@@ -72,7 +72,7 @@ internal sealed class MinerPanel : UserControl
         panel.Children.Add(Ui.Section("All mining drones"));
         panel.Children.Add(Ui.Buttons(_homeAll, _stopAll));
         panel.Children.Add(_fleet);
-        panel.Children.Add(Ui.Text($"While scouts or mining drones are out: {ScoutHud.HomeKeyLabel} = all return home, {ScoutHud.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
+        panel.Children.Add(Ui.Text($"While scouts or mining drones are out: {Hotkeys.HomeKeyLabel} = all return home, {Hotkeys.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
         Content = panel;
 
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => Hooks.DroneTab.Run(Refresh));
@@ -195,6 +195,6 @@ internal sealed class MinerPanel : UserControl
         _homeAll.IsEnabled = fleet.Active > 0;
         _stopAll.IsEnabled = fleet.Active > 0;
         _fleet.Text = fleet.Miners.Count == 0 ? "No mining drones at work."
-            : $"{fleet.Active} of {fleet.Miners.Count} at work\n" + string.Join("\n", fleet.Miners.Select(ScoutHud.Line));
+            : $"{fleet.Active} of {fleet.Miners.Count} at work\n" + string.Join("\n", fleet.Miners.Select(Ui.Line));
     }
 }

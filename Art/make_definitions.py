@@ -10,7 +10,7 @@ BLOCKS = {
     "MiningCore": ("MiningCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c26", "Mining Core", 11, ["PaintedMetalYellow", "EmissiveWhite"],
                    "The brain of a mining drone. With drills on the same ship it flies the ship to the ore you choose, mines until the cargo is nearly full, brings the ore home and goes out again. Set it up in the terminal: Control, then select the Mining Core."),
     "StatusCore": ("StatusCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c27", "Mining Scout Status Core", 12, ["EmissiveWhite", "EmissiveGreen", "PaintedMetalYellow"],
-                   "Shows what your mining scouts and mining drones are doing on a screen you choose - an LCD panel or a cockpit screen - instead of on your HUD. It hears a drone by radio: this grid and the drone each need a working antenna in range, unless the drone is this same ship. Set it up in the terminal: Control, then select the Mining Scout Status Core."),
+                   "Shows what your mining scouts and mining drones are doing on a screen you choose - an LCD panel or a cockpit screen. It hears a drone by radio: this grid and the drone each need a working antenna in range, unless the drone is this same ship. Set it up in the terminal: Control, then select the Mining Scout Status Core."),
 }
 FOLDER = sys.argv[2] if len(sys.argv) > 2 else "ScoutCore"
 PREFIX, STEM, NAME, ORDER, LIT, DESCRIPTION = BLOCKS[FOLDER]

@@ -20,6 +20,17 @@ internal static class Ui
         return page;
     }
 
+    /// <summary>One scout on one line: "2  Scout B   Flying to asteroid 2 of 5 - 812 m, 40 m/s   fuel 78%".</summary>
+    public static string Line(ScoutStatus s) => $"{s.Number}  {Short(s.GridName, 24)}   {Short($"{s.Headline} - {s.Detail}", 90)}{Fuel(s.FuelPercent, "   fuel ")}";
+
+    /// <summary>One miner on one line: "1  Miner A   Mining Iron - hole 2 of 7, 12 m deep   cargo 40%   fuel 78%".</summary>
+    public static string Line(MinerStatus m) =>
+        $"{m.Label}  {Short(m.GridName, 24)}   {Short($"{m.Headline} - {m.Detail}", 80)}   cargo {m.CargoPercent:0}%{Fuel(m.FuelPercent, "   fuel ")}";
+
+    private static string Fuel(double percent, string label) => double.IsNaN(percent) ? "" : $"{label}{percent:0}%";
+
+    private static string Short(string text, int length) => text.Length <= length ? text : text[..(length - 3)] + "...";
+
     public static TextBlock Text(string text, double size, FontWeight weight = FontWeight.Normal, bool wrap = false, Thickness? margin = null) => new()
     {
         Text = text,

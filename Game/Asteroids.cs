@@ -125,9 +125,36 @@ internal static class Asteroids
 
     private static readonly SemaphoreSlim OneAtATime = new(1);
 
+    /// <summary>
+    /// Keeps an asteroid's voxels loaded until <see cref="LetGo"/>, for reading them off the scene thread. Reading them
+    /// once unloaded is an assertion in the game, which it reports as a crash when it quits. Call it on the scene thread, and
+    /// stop reading as soon as <see cref="IStorage.MarkedForClose"/> says the game wants to unload it.
+    /// </summary>
+    /// <returns>False if it is being unloaded already.</returns>
+    public static bool TryHold(IStorage storage)
+    {
+        if (IsGone(storage))
+            return false;
+        storage.AddReference();
+        return true;
+    }
+
+    public static void LetGo(IStorage storage)
+    {
+        try { storage.RemoveReference(); }   // unloads it here if the game wanted that meanwhile
+        catch (Exception ex) { Log.Write($"Couldn't let go of an asteroid's voxels: {ex.Message}"); }
+    }
+
+    public static bool IsGone(IStorage storage) => storage.MarkedForClose || storage.Closed;
+
     private static void MeasureInBackground(string key, IStorage storage, double voxelSize, (Vector3D, double) guess)
     {
         int world = Volatile.Read(ref _world);
+        if (!TryHold(storage))
+        {
+            BeingMeasured.TryRemove(key, out _);
+            return;
+        }
         System.Threading.Tasks.Task.Run(async () =>
         {
             await OneAtATime.WaitAsync();
@@ -139,6 +166,12 @@ internal static class Asteroids
                 try
                 {
                     size = Measure(storage, voxelSize);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (world == Volatile.Read(ref _world))
+                        BeingMeasured.TryRemove(key, out _);   // measured when it is next loaded
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -155,6 +188,7 @@ internal static class Asteroids
             }
             finally
             {
+                LetGo(storage);
                 OneAtATime.Release();
             }
         });
@@ -194,6 +228,7 @@ internal static class Asteroids
     {
         // Furthest first; between equals the smallest, or it would open every box along a flat side.
         var open = new PriorityQueue<(Vector3I Min, int Size), (double, int)>();
+        StopIfGone(storage);
         if (HasRock(storage, Vector3I.Zero, new Vector3I(top - 1, top - 1, top - 1)))
             open.Enqueue((Vector3I.Zero, top), (-reach(Vector3I.Zero, top), top));
         int steps = 0;
@@ -202,6 +237,7 @@ internal static class Asteroids
             // The first box off the queue bounds everything left, so stopping early is still safe, just looser.
             if (box.Size <= grain || ++steps > 1500)
                 return -order.Item1;
+            StopIfGone(storage);
             int half = box.Size / 2;
             for (int i = 0; i < 8; i++)
             {
@@ -211,6 +247,12 @@ internal static class Asteroids
             }
         }
         return null;
+    }
+
+    private static void StopIfGone(IStorage storage)
+    {
+        if (IsGone(storage))
+            throw new OperationCanceledException("the game is unloading it");
     }
 
     /// <summary>

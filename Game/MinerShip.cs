@@ -413,12 +413,19 @@ internal sealed class MinerShip : IDrone
         _ended = true;
         Log.Write($"{Tag} finished: {_mission.Headline} - {_mission.Detail}");
         if (worldGone)
+        {
+            DropProbe();
             return;
+        }
         _control.Release("the drills", () => _gear.SetDrills(DrillAction.None, double.MaxValue));
         _control.Release("the drills", () => MinerGear.StopDrills(Grid));   // any fitted since it last looked, too
         _control.Release("the connector", _gear.StopDocking);
         _control.Release(_probe);
     }
+
+    /// <summary>Frees the shapes the physics engine keeps for the look-ahead. They outlive the world, and the game reports a
+    /// crash as it quits if any are left. Nothing else is touched: a save on the way out still needs the mission.</summary>
+    public void DropProbe() => _control.Release("the probe", _probe.Dispose);
 
     private void Remember(in ShipState ship)
     {

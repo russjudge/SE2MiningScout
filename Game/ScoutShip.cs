@@ -186,9 +186,16 @@ internal sealed class ScoutShip : IDrone
             _mission.Stop(reason);
         Log.Write($"{Tag} finished: {_mission.Headline} - {_mission.Detail}");
         if (worldGone)
+        {
+            DropProbe();
             return;
+        }
         _control.Release(_probe);
     }
+
+    /// <summary>Frees the shapes the physics engine keeps for the look-ahead. They outlive the world, and the game reports a
+    /// crash as it quits if any are left. Nothing else is touched: a save on the way out still needs the mission.</summary>
+    public void DropProbe() => _control.Release("the probe", _probe.Dispose);
 
     private void Remember(in ShipState ship)
     {

@@ -204,10 +204,8 @@ internal static class ClientScout
     {
         try
         {
-            var data = client.Get<IPerPlayerDataClient>();
-            if (data.IsReplicated)
-                return data.GetPerPlayerData<GPSMarkersData>(client.Get<ClientPlayersSessionComponent>().LocalPlayerIdentity)
-                    .GPSMarkers.Select(m => new Marker(m.Name, m.Position)).ToList();
+            if (MarkerData(client) is { } data)
+                return AllMarkers(data).Select(m => new Marker(m.Name, m.Position)).ToList();
             if (!quiet)
                 Log.Write("GPS: the game hasn't loaded the marker list yet, so duplicates can't be checked.");
         }
@@ -220,7 +218,19 @@ internal static class ClientScout
         return null;
     }
 
-    /// <summary>UI thread, like the game's own GPS screen.</summary>
+    /// <summary>The local player's GPS markers, or null until the game has them.</summary>
+    internal static GPSMarkersData? MarkerData(Session client)
+    {
+        var data = client.Get<IPerPlayerDataClient>();
+        return data.IsReplicated ? data.GetPerPlayerData<GPSMarkersData>(client.Get<ClientPlayersSessionComponent>().LocalPlayerIdentity) : null;
+    }
+
+    /// <summary>All of them: the ones the player has put in groups too.</summary>
+    internal static IEnumerable<GPSMarker> AllMarkers(GPSMarkersData data) =>
+        data.GPSMarkers.Concat(data.MarkersGroups.SelectMany(g => g.Markers));
+
+    /// <summary>UI thread, like the game's own GPS screen. The icon is the game's own for a marker the player places
+    /// (not its default, which is the mission marker's); <see cref="MarkerIcons"/> draws it in the marker's colour.</summary>
     private static void PlaceMarkers(Session client, List<Marker> markers, ScoutSettings s)
     {
         ScoutSettings.TryParseColor(s.ColorHex, out byte r, out byte g, out byte b);
@@ -228,8 +238,8 @@ internal static class ClientScout
         var cfg = Singleton<DefinitionManager>.Instance.GetConfiguration<GPSMarkersConfiguration>();
         foreach (var m in markers)
         {
-            var p = new GPSMarkerParams(cfg.PlayerMadeMarkerType, m.Name, m.Position, cfg.DefaultIcon, color,
-                $"Found by Mining Scout {DateTime.Now:HH:mm}");
+            var p = new GPSMarkerParams(cfg.PlayerMadeMarkerType, m.Name, m.Position, cfg.PlayerCreatedMarkerIcon, color,
+                $"{MarkerIcons.Note} {DateTime.Now:HH:mm}");
             GPSMarkersData.AddMarker(client, p).SkipWait();
         }
     }

@@ -42,7 +42,7 @@ internal sealed record StatusSetup(Cell Display, int Surface, StatusLook Look);
 
 /// <summary>One drone as a status core knows it: the last word it had from it, if any.</summary>
 /// <param name="Name">The ship's name.</param>
-/// <param name="Label">Its number on the HUD and the terminal pages.</param>
+/// <param name="Label">Its number on the status screen and the terminal pages.</param>
 /// <param name="Scout">The last status heard, for a scout ...</param>
 /// <param name="Miner">... or a mining drone; neither = never heard.</param>
 /// <param name="Live">Heard just now: its antenna reaches this grid.</param>

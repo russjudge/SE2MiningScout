@@ -19,7 +19,7 @@ internal readonly record struct MarkerResult(int Flight, int Added, int Already)
 
 internal enum ScoutPhase { Idle, Searching, Travelling, Scanning, Returning, Home, Stopped }
 
-/// <summary>What one scout is doing, for the terminal tab and the HUD. Immutable snapshot.</summary>
+/// <summary>What one scout is doing, for the terminal pages and the status cores. Immutable snapshot.</summary>
 /// <param name="Number">1 for the first scout, and so on.</param>
 /// <param name="Surveyed">Asteroids this scout has surveyed...</param>
 /// <param name="Share">... of those it has to do.</param>
@@ -102,7 +102,7 @@ internal readonly record struct UiCommand(ScoutCommandKind Kind, object? ClientG
 
 /// <summary>
 /// Hand-off points between the three threads involved:
-///  - UI thread (terminal tab, HUD, keys) posts commands and reads <see cref="Fleet"/>;
+///  - UI thread (terminal pages, hotkeys) posts commands and reads <see cref="Fleet"/>;
 ///  - client scene tick lists asteroids (the client streams them out to ~11 km) and places GPS markers;
 ///  - server scene tick flies the ships, reads fuel/damage and scans ore.
 /// Everything here is either a concurrent queue or an immutable snapshot swapped atomically.
@@ -211,15 +211,6 @@ internal static class ScoutBus
     /// <summary>Status cores from a save are still to be set up again: one that isn't listed yet may be among them.</summary>
     public static bool StatusResuming { get => _statusResuming; set => _statusResuming = value; }
 
-    private static volatile bool _statusCoreHere;
-
-    /// <summary>The world has a working Mining Scout Status Core (built, not switched off). Published by the server tick.</summary>
-    public static bool StatusCoreHere { get => _statusCoreHere; set => _statusCoreHere = value; }
-
-    /// <summary>The status goes to a Mining Scout Status Core instead of the HUD: there is a working one in the world
-    /// (set up or not yet), or one is showing on a display. The HUD panel stays away.</summary>
-    public static bool StatusShowing => _statusCoreHere || _statusCores.Any(c => c.Showing);
-
     /// <summary>The client grid whose status core page is open, for the client tick to describe.</summary>
     public static object? StatusGridOpen => _statusGrid;
 
@@ -285,7 +276,7 @@ internal sealed record ViewedShip(object? Grid, string Info, int Scout, int Read
 
 internal enum MinerPhase { Idle, Waiting, Undocking, Travelling, Surveying, Approaching, Boring, Retreating, Returning, Docking, Unloading, Home, Stopped }
 
-/// <summary>What one mining drone is doing, for the terminal tab and the HUD. Immutable snapshot.</summary>
+/// <summary>What one mining drone is doing, for the terminal pages and the status cores. Immutable snapshot.</summary>
 /// <param name="Number">101 for the first miner, and so on.</param>
 /// <param name="Since">When it got into this phase.</param>
 /// <param name="CargoPercent">How full its ore space is.</param>

@@ -142,13 +142,19 @@ internal static class OreScan
             blocks.Add(new Vector3I((int)Math.Floor(p.X / BlockSize), (int)Math.Floor(p.Y / BlockSize), (int)Math.Floor(p.Z / BlockSize)));
         }
         string key = target.Key;
+        if (!Asteroids.TryHold(storage))
+            return false;
         System.Threading.Tasks.Task.Run(() =>
         {
             try
             {
                 var ore = new List<Vector3D>();
                 foreach (var block in blocks)
+                {
+                    if (Asteroids.IsGone(storage))
+                        throw new OperationCanceledException("the game unloaded the asteroid meanwhile");
                     ReadBlock(storage, block, size, materials, voxel, corner, ore);
+                }
                 Log.Write($"Ore reading {key}: {ore.Count} voxel(s) of {string.Join(", ", wanted)} in {blocks.Count} block(s).");
                 OreReadings.Enqueue(new OreReading(server, flight, key, ore, null));
             }
@@ -156,6 +162,10 @@ internal static class OreScan
             {
                 Log.Write($"Ore reading {key} failed: {ex}");
                 OreReadings.Enqueue(new OreReading(server, flight, key, null, ex.Message));
+            }
+            finally
+            {
+                Asteroids.LetGo(storage);
             }
         });
         return true;

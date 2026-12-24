@@ -210,7 +210,7 @@ internal sealed class ShipProbe : ISpaceProbe, IDisposable
     private double ClearOfRock(VoxelStorageComponentBase body, Vector3D from, Vector3D dir, double length, double margin)
     {
         IStorage? storage = body.Storage;
-        if (storage == null)
+        if (storage == null || Asteroids.IsGone(storage))   // unloaded since the last look round
             return length;
         double voxel = body.VoxelSize;
         WorldTransform corner = body.ComputeCenteredTransform();

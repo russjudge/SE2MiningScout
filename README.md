@@ -11,8 +11,8 @@ It also adds the **Mining Core**. A ship with one, and drills, becomes a mining 
 ticked, mines until its cargo is nearly full, comes home, docks, unloads, and goes out again - until you stop it.
 
 And the **Mining Scout Status Core**: put one on your base or your ship, pick a screen on the same grid (an LCD panel, or
-one of a cockpit's screens), and what the scouts and mining drones are doing shows there instead of in the panel at the top
-left of your HUD. It hears them by radio, so it needs an antenna, and so does each drone.
+one of a cockpit's screens), and what the scouts and mining drones are doing shows there. That is where you see it: nothing
+is drawn over your view. It hears them by radio, so it needs an antenna, and so does each drone.
 
 ## Before you run it
 
@@ -43,7 +43,7 @@ To try a mining drone (see *Mining drones* below for what the ship needs):
 3. Have ore tagged: run a scout first, or put an **Ore Detector** on the drone so it finds ore itself.
 4. Open the terminal (K) -> **Control**, select the drone's **Mining Core**, tick the ore(s) in its settings and press **Start mining**.
 
-To see the status on a screen instead of on the HUD (see *Mining Scout Status Core* below):
+To see what the drones are doing (see *Mining Scout Status Core* below):
 
 1. On your base (or the ship you fly), place a **Mining Scout Status Core** (build menu (G) -> Automation -> Controllers), an
    **Antenna**, and an **LCD panel** - or use a cockpit's screens.
@@ -90,14 +90,21 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   blocked it stops, holds position and says so.
 - **Geotags**: one GPS marker per ore cluster, named `<prefix> <ore>` (e.g. `Scout Iron`), in your colour.
   They show on the HUD and in the map's GPS list, and are saved with the world.
+- **The marker's icon** is the game's own icon for a marker you place yourself (the pin in a hexagon), drawn in the
+  colour you picked: the rim in that colour, the inside a darker shade, the pin white. The game draws an icon as it is,
+  so the plugin makes a copy in your colour from the game's icon, on your PC, the first time it needs one (kept in
+  `%APPDATA%\SpaceEngineers2\MiningScout\MarkerIcons`), and shows it in place of the game's on the HUD and in the GPS
+  list. The save holds only the game's own icon: without the plugin the markers look like any marker you placed, and
+  they can be copied and pasted like one. Markers made by earlier versions of the plugin had the game's mission
+  icon; they are given the player's one when the world is loaded.
 - **No duplicates**: ore isn't marked again if you already have a marker with exactly the same name within 80 m
-  of it, from any session, even one you've hidden or made by hand. Delete a marker and the next survey can place it
+  of it, from any session, even one you've hidden, made by hand or put in a group. Delete a marker and the next survey can place it
   again. A different prefix is a different name, so it gets its own set. The status shows how many were new.
 - **Coming home**: flies back to the start point when every asteroid in range is surveyed, when fuel
   (hydrogen, or battery if the ship has no tanks) drops below your threshold, or when any block is
   damaged or destroyed.
-- A status panel at the top left shows what each scout is doing, its fuel level and the marker count - unless the world has a
-  working Mining Scout Status Core, which takes it over (see below).
+- What each scout is doing, its fuel level and the marker count show on a Mining Scout Status Core's screen (see below)
+  and on the Scout Core's Control page.
 
 ## Mining drones
 
@@ -142,13 +149,12 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   on the dock until the ore is gone, however that happens. Ore is never put into another drone.
 - **Stopping**: *Return home* brings it home to unload and stay. *Stop* holds it where it is. Damage (if that is switched on in
   the settings) sends it home to stay. Low fuel sends it home to wait: it goes out again when it has been refuelled.
-- The status panel at the top left lists drones that are out, and for a while after each change of what they are doing -
-  unless the world has a working Mining Scout Status Core, which takes it over.
+- What each drone is doing shows on a Mining Scout Status Core's screen (see below) and on the Mining Core's Control page.
 
 ## Mining Scout Status Core
 
-The status panel at the top left of the HUD is handy, but it sits over your view. The **Mining Scout Status Core** puts the
-same information - more of it - on a screen of your choice instead.
+The **Mining Scout Status Core** is where you see what the scouts and mining drones are doing: on a screen of your choice.
+Nothing is drawn over your view.
 
 - **The block**: a one-cell (25 cm) block like the other two cores, with a small screen and a green and a yellow light on
   its front. Two construction components, no research needed. Build menu (G) -> Automation -> Controllers. It can be fixed
@@ -173,10 +179,8 @@ same information - more of it - on a screen of your choice instead.
   and the drone's ship each need a working Antenna**, and the drone's antenna has to reach this grid (stock antennas reach
   10 km). A drone that is the same ship as the status core needs no antenna. A drone it can't hear is still listed, as
   **NO SIGNAL** with the time and the last thing it said; one it has never heard is listed as *not heard from yet*.
-- **The HUD panel goes away** as soon as the world has a working Mining Scout Status Core - built, and not switched off -
-  whether or not you have picked its screen yet: from then on the status goes to the status core, not to the HUD. Grind the
-  core down (or it is destroyed, or its grid switched off) and the panel comes back within a couple of seconds. The hotkeys
-  work either way.
+- **Without one** the drones still work, and each core's Control page shows what its drones are doing; the hotkeys work
+  either way.
 - **The screen is given back**: the status core uses the screen's own text, colours and size settings. When you pick
   another screen or *No screen*, or the core is switched off or removed, the screen goes back to what it showed before.
 - Several status cores can each show on their own screen, a grid can have more than one: each has its own settings.

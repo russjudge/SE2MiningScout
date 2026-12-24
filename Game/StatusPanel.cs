@@ -61,7 +61,7 @@ internal sealed class StatusPanel : UserControl
 
         var panel = Ui.Page("Mining Scout Status Core");
         panel.Children.Add(Ui.Text("Shows what your scouts and mining drones are doing on a screen of this grid - an LCD panel, or one of a cockpit's " +
-                                   "screens - instead of in the panel at the top left of your HUD. While this core is built and working, that panel stays hidden.", 14, wrap: true));
+                                   "screens. Nothing is drawn over your view: this is where you see them.", 14, wrap: true));
         panel.Children.Add(Ui.Text("It hears the drones by radio: this grid and each drone's ship need a working antenna, and the drone's antenna has to " +
                                    "reach this grid. A drone that is this same ship needs none. A drone it can't hear is listed with the last word it sent.", 14, wrap: true));
         panel.Children.Add(_waiting);
@@ -164,7 +164,7 @@ internal sealed class StatusPanel : UserControl
         var block = grid.Cores.FirstOrDefault(c => c.Cell == _core);
         _info.Text = view != null ? view.Info
             : block == null ? "This Mining Scout Status Core isn't on this grid any more."
-            : _screen == null ? $"No screen picked: pick one above to see the status (the HUD panel stays hidden while this core works). This core is {block.State}."
+            : _screen == null ? $"No screen picked: pick one above to see the status. This core is {block.State}."
             : "Setting up...";
         _hearing.Text = view?.Hearing ?? "";
         _antenna.Text = view?.Antenna ?? "";

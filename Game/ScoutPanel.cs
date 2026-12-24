@@ -47,7 +47,7 @@ internal sealed class ScoutPanel : UserControl
         panel.Children.Add(Ui.Section("All scouts"));
         panel.Children.Add(Ui.Buttons(_startAll, _homeAll, _stopAll));
         panel.Children.Add(_fleet);
-        panel.Children.Add(Ui.Text($"While scouts or mining drones are out: {ScoutHud.HomeKeyLabel} = all return home, {ScoutHud.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
+        panel.Children.Add(Ui.Text($"While scouts or mining drones are out: {Hotkeys.HomeKeyLabel} = all return home, {Hotkeys.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
         Content = panel;
 
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => Hooks.Tab.Run(Refresh));
@@ -102,6 +102,6 @@ internal sealed class ScoutPanel : UserControl
         _stopAll.IsEnabled = fleet.Flying > 0;
         _fleet.Text = fleet.Scouts.Count == 0 ? $"No scouts out. {viewed.ReadyNearby} ready within {ScoutBus.FleetRange:0} m."
             : $"{fleet.Flying} of {fleet.Scouts.Count} out - surveyed {fleet.Surveyed} of {fleet.InRange} asteroid(s), ore markers: {fleet.MarkerCount}\n" +
-              string.Join("\n", fleet.Scouts.Select(ScoutHud.Line));
+              string.Join("\n", fleet.Scouts.Select(Ui.Line));
     }
 }

@@ -14,7 +14,8 @@ namespace SE2MiningScout.Game;
 /// The Mining Scout Status Cores (server tick): each one that is set up writes what the scouts and miners are doing on a
 /// screen of its own grid, as far as it can hear them. A drone is heard when the game's own antenna network connects
 /// its ship to the core's grid (AntennaConnectionsSessionComponent: an antenna on each, the drone's in range, or the
-/// same ship); one that isn't is shown with the last word it sent. While a core shows, the HUD panel stays away.
+/// same ship); one that isn't is shown with the last word it sent. This is the only place the status is shown: nothing is
+/// drawn over the player's view.
 ///
 /// The screen it takes over is given back as it was when the core lets it go (stopped, switched off, removed). The
 /// setup is kept with each save (see <see cref="MissionSaves"/>), by grid name and place and the blocks' cells.
@@ -72,7 +73,6 @@ internal static class StatusCores
         while (ScoutBus.StatusCommands.TryDequeue(out var c))
             Command(server, c);
         PickUp(server, now);
-        LookForCores(server, now);
         if (now < _nextUpdate)
             return;
         _nextUpdate = now + UpdateSeconds;
@@ -117,36 +117,6 @@ internal static class StatusCores
         Publish();
     }
 
-    private static double _nextLook;
-    private static bool _hereLogged;
-
-    /// <summary>Is there a working Mining Scout Status Core anywhere in the world? While there is, the status goes to it
-    /// and not to the HUD - set up on a screen or not yet. Every two seconds; only functional blocks are visited.</summary>
-    private static void LookForCores(Session server, double now)
-    {
-        if (now < _nextLook)
-            return;
-        _nextLook = now + 2;
-        bool here = false;
-        foreach (var (_, grid) in ServerScout.Ships(server))
-        {
-            grid.VisitAllBlocksWithComponent<FunctionalBlockComponent>(b =>
-            {
-                if (!here && !b.IsDestroyed && b.Definition?.Guid == CoreBlocks.StatusCoreId && ScoutParts.State(b) == PartState.Ready)
-                    here = true;
-            }, false);
-            if (here)
-                break;
-        }
-        if (here != ScoutBus.StatusCoreHere || !_hereLogged)
-        {
-            _hereLogged = true;
-            Log.Write(here ? "A working Mining Scout Status Core is in the world: the HUD status panel stays hidden."
-                           : "No working Mining Scout Status Core in the world: the status shows in the HUD panel.");
-        }
-        ScoutBus.StatusCoreHere = here;
-    }
-
     /// <summary>A new world: the old one's blocks went with it, there is nothing to give back.</summary>
     private static void Enter(Session server, double now)
     {
@@ -154,10 +124,8 @@ internal static class StatusCores
         Cores.Clear();
         ToResume.Clear();
         _enteredAt = now;
-        _nextUpdate = _nextLook = 0;
-        _hereLogged = false;
+        _nextUpdate = 0;
         ScoutBus.StatusCores = Array.Empty<StatusCoreView>();
-        ScoutBus.StatusCoreHere = false;
     }
 
     // ------------------------------------------------------------------ setting up
@@ -367,7 +335,7 @@ internal static class StatusCores
             : antenna == PartState.Missing ? "No antenna here: can't hear other ships" : "This grid's antenna is off: can't hear other ships";
 
         // What goes on the screen.
-        string keys = $"{ScoutHud.HomeKeyLabel}: all return home   {ScoutHud.StopKeyLabel}: all stop";
+        string keys = $"{Hotkeys.HomeKeyLabel}: all return home   {Hotkeys.StopKeyLabel}: all stop";
         var page = StatusText.Compose(DateTime.Now, problem, scouts, ScoutBus.Fleet, miners, keys);
         LcdPanelSurfaceState st = lcd.GetSurfaceState(core.Surface);
         var resolution = lcd.Definition.Surfaces[core.Surface].Resolution;

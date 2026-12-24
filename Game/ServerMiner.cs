@@ -52,6 +52,13 @@ internal static class ServerMiner
         return new MinersSave { Board = _board.Save(), Miners = saved.Concat(ToResume).ToList() };
     }
 
+    /// <summary>The world is gone or the game is quitting: frees what the drones hold outside the world, only that.</summary>
+    public static void DropProbes()
+    {
+        foreach (var s in Miners.Values.ToList())
+            s.DropProbe();
+    }
+
     /// <summary>Never throws: whatever goes wrong, no ship may be left flying on its last input.</summary>
     public static void Tick(Session server)
     {
