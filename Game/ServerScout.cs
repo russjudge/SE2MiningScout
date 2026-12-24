@@ -18,6 +18,7 @@ internal static class ServerScout
 {
     private const double PublishSeconds = 0.1;
     private const double SettleSeconds = 2;   // after a world loads, until its ships are looked over
+    private const double ResumeSeconds = 15;  // after that, how long the ships of scouts kept with the save are looked for
 
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     /// <summary>Scouts by number, the ones that are back included until a new survey starts.</summary>
@@ -26,12 +27,35 @@ internal static class ServerScout
     private static Session? _session;
     private static double _nextPublish, _lookOverAt;
     private static bool _lookedOver, _clientGone;
+    /// <summary>Scouts kept with the save just loaded whose ships haven't been found (or couldn't fly) yet.</summary>
+    private static readonly List<ScoutSave> ToResume = new();
+    private static double _resumeUntil, _nextResumeTry;
 
     /// <summary>The server tick's clock, in seconds: the scouts' and the miners'.</summary>
     public static double Now => Clock.Elapsed.TotalSeconds;
 
     /// <summary>The scouts that are out, for the miners to keep clear of.</summary>
     public static IEnumerable<IDrone> Flying => Scouts.Values.Where(s => s.Flying);
+
+    /// <summary>Scouts out, or about to be picked up from a save: there is something to keep with a save.</summary>
+    public static bool Busy => ToResume.Count > 0 || Scouts.Values.Any(s => s.Flying);
+
+    /// <summary>The survey and every scout that is out, for the missions file; null if none is. Server thread only.</summary>
+    public static ScoutsSave? Save()
+    {
+        var flying = Scouts.Values.Where(s => s.Flying).ToList();
+        if (flying.Count == 0 && ToResume.Count == 0)
+            return null;
+        // Ones still waiting to be picked up go in as they were, so saving straight after a load loses nobody.
+        var saved = new List<ScoutSave>();
+        foreach (var s in flying)
+        {
+            // One that can't be written (its ship half gone) mustn't cost the others theirs.
+            try { saved.Add(s.Save()); }
+            catch (Exception ex) { Log.Write($"Scout {s.Number}: couldn't keep its flight with the save: {ex.Message}"); }
+        }
+        return new ScoutsSave { Board = _board.Save(), Scouts = saved.Concat(ToResume).ToList() };
+    }
 
     /// <summary>Never throws: whatever goes wrong, no ship may be left flying on its last input.</summary>
     public static void Tick(Session server)
@@ -62,12 +86,81 @@ internal static class ServerScout
         foreach (var s in Scouts.Values.Where(s => s.Flying).ToList())
             End(s, "world unloaded", worldGone: true);
         Scouts.Clear();
+        ToResume.Clear();
         _board = new SurveyBoard();
         ScoutBus.Fleet = FleetStatus.None;
         ScoutBus.ServerCommands.Clear();
         OreScan.Forget();
         _lookedOver = false;
         _lookOverAt = now + SettleSeconds;
+    }
+
+    /// <summary>After a load: the survey and the scouts that were out when it was saved, back at work. Once the world has
+    /// settled, each one's ship is looked for (by name and place) until it is found or <see cref="ResumeSeconds"/> are up.</summary>
+    private static void PickUp(Session server, double now)
+    {
+        if (MissionSaves.TakeScouts(_lookOverAt - SettleSeconds) is { Scouts.Count: > 0 } saved)
+        {
+            if (Scouts.Values.Any(s => s.Flying))
+            {
+                // Started by hand before the save's missions came in: those stay, the save's are dropped.
+                Log.Write($"Not picking up the {saved.Scouts.Count} scout(s) from the save: scouts were started in the meantime.");
+                return;
+            }
+            _board = new SurveyBoard();
+            _board.Restore(saved.Board);
+            Scouts.Clear();
+            ToResume.Clear();
+            ToResume.AddRange(saved.Scouts.OrderBy(s => s.Number));
+            _resumeUntil = Math.Max(now, _lookOverAt) + ResumeSeconds;
+            Log.Write($"Picking up {saved.Scouts.Count} scout(s) from the save: {string.Join(", ", saved.Scouts.Select(s => $"{s.Number} \"{s.Ship.Name}\" {s.Phase}"))}; " +
+                      $"{saved.Board.Surveyed.Count} of {saved.Board.Known.Count} known asteroid(s) surveyed.");
+        }
+        if (ToResume.Count == 0 || now < _lookOverAt || now < _nextResumeTry)
+            return;
+        _nextResumeTry = now + 0.5;
+        bool last = now >= _resumeUntil;
+        var taken = Scouts.Values.Where(s => s.Flying).Select(s => s.Entity).Concat(ServerMiner.Flying.Select(m => m.Entity)).ToHashSet();
+        var failed = new List<string>();
+        int resumed = 0;
+        foreach (var save in ToResume.ToList())
+        {
+            string? why;
+            bool giveUp = last;
+            try
+            {
+                if (SavedShips.Find(server, save.Ship, taken) is not (var entity, var grid))
+                    why = $"there is no ship called \"{save.Ship.Name}\" where it was";
+                else
+                {
+                    var others = Scouts.Values.Where(s => s.Flying).Concat(ServerMiner.Flying).ToList();
+                    if (ScoutShip.Launch(server, entity, grid, grid.DisplayName.ToString(), save.Number, _board, others, now, out why, save) is { } scout)
+                    {
+                        Scouts[save.Number] = scout;
+                        ToResume.Remove(save);
+                        taken.Add(entity);
+                        resumed++;
+                        continue;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Picking up scout {save.Number} \"{save.Ship.Name}\" failed: {ex}");
+                why = $"error: {ex.Message}";
+                giveUp = true;
+            }
+            if (!giveUp)
+                continue;
+            ToResume.Remove(save);
+            _board.Leave(save.Number);   // its work goes to the others
+            Log.Write($"Scout {save.Number} \"{save.Ship.Name}\" not picked up: {why}.");
+            failed.Add($"{save.Ship.Name}: {why}");
+        }
+        if (resumed > 0 || failed.Count > 0)
+            Publish();
+        if (failed.Count > 0)
+            ScoutBus.Tell(string.Join("\n", failed.Prepend($"{failed.Count} scout(s) couldn't pick up their survey from the save:")));
     }
 
     private static void End(ScoutShip s, string reason, bool worldGone = false)
@@ -78,6 +171,7 @@ internal static class ServerScout
 
     private static void TickAll(Session server, double now)
     {
+        PickUp(server, now);   // before the leftovers are let go of: the ones it picks up aren't leftovers
         if (!_lookedOver && now >= _lookOverAt)
         {
             _lookedOver = true;
@@ -266,10 +360,11 @@ internal static class ServerScout
             return "it is already flying";
         if (ServerMiner.Flying.Any(m => m.Entity == entity))
             return "it is out mining - stop that first";
-        bool fresh = flying.Count == 0;   // nobody out: this starts a new survey
-        // A ship that goes out again keeps its number; otherwise the lowest one that is free.
+        bool fresh = flying.Count == 0 && ToResume.Count == 0;   // nobody out: this starts a new survey
+        // A ship that goes out again keeps its number; otherwise the lowest one that is free (scouts still to be picked
+        // up from a save keep theirs).
         int number = fresh ? 1 : Scouts.Values.FirstOrDefault(s => s.Entity == entity)?.Number
-                                 ?? Enumerable.Range(1, Scouts.Count + 1).First(n => !Scouts.ContainsKey(n));
+                                 ?? Enumerable.Range(1, Scouts.Count + ToResume.Count + 1).First(n => !Scouts.ContainsKey(n) && ToResume.All(r => r.Number != n));
         try
         {
             _board.Refresh(ScoutBus.Asteroids, ScoutSettingsStore.Current.RangeMeters);

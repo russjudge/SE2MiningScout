@@ -18,6 +18,7 @@ internal sealed class ScoutMission
     private const double ScanTimeoutSeconds = 30;
 
     private const double LaunchSeconds = 0.5;     // scouts started together leave this long after each other
+    private const double ResumeSettleSeconds = 2; // after a load, at least this long before going on: the asteroid list comes in
 
     private readonly SurveyBoard _board;
     private readonly Navigator _nav;
@@ -37,6 +38,8 @@ internal sealed class ScoutMission
     private double _phaseStart;
     private string _reason = "";
     private int _markers, _alreadyMarked;
+    private bool _resuming;                              // picked up after a load: holding until it knows its surroundings
+    private double _resumeStart;
 
     public ScoutMission(int number, SurveyBoard board)
     {
@@ -53,7 +56,7 @@ internal sealed class ScoutMission
     public bool Flying => Phase is ScoutPhase.Searching or ScoutPhase.Travelling or ScoutPhase.Scanning or ScoutPhase.Returning;
 
     /// <summary>Set while the current asteroid needs an ore scan that hasn't been started.</summary>
-    public AsteroidInfo? ScanRequest => Phase == ScoutPhase.Scanning && !_scanRequested ? _board.Find(_targetKey) : null;
+    public AsteroidInfo? ScanRequest => Phase == ScoutPhase.Scanning && !_scanRequested && !_resuming ? _board.Find(_targetKey) : null;
 
     /// <summary>This scout as the others need to know it, since its last tick.</summary>
     public ScoutTrack Track { get; private set; }
@@ -78,6 +81,51 @@ internal sealed class ScoutMission
         GridName = gridName;
         _board.Join(Number, Home);
         Enter(ScoutPhase.Searching, now);
+        Report(ship, radius);
+    }
+
+    /// <summary>What it is doing, for the missions file. The ship it flies is added by the Game\ side.</summary>
+    public ScoutSave Save() => new()
+    {
+        Number = Number,
+        Phase = Phase,
+        Home = V3.Of(Home),
+        HomeAhead = V3.Of(_homeAhead),
+        HomeChecked = _homeChecked,
+        HomeGate = _homeGate is Vector3D gate ? V3.Of(gate) : null,
+        Target = _targetKey,
+        NothingLeft = _nothingLeft,
+        Reason = _reason,
+        Surveyed = _surveyed.ToList(),
+        Skipped = _skipped.ToList(),
+        Markers = _markers,
+        AlreadyMarked = _alreadyMarked,
+    };
+
+    /// <summary>Instead of <see cref="Start"/>: picks up a flight that was under way when the world was saved. It holds
+    /// still until it knows the asteroids around it again, then goes on with what it was doing. Its place in the survey
+    /// comes back with the board (<see cref="SurveyBoard.Restore"/>).</summary>
+    public void Resume(ScoutSave s, in ShipState ship, string gridName, double radius, double now)
+    {
+        Home = s.Home.ToD();
+        _homeAhead = s.HomeAhead.ToD();
+        GridName = gridName;
+        _homeChecked = s.HomeChecked;
+        _homeGate = s.HomeGate?.ToD();
+        _targetKey = s.Target;
+        _nothingLeft = s.NothingLeft;
+        _reason = s.Reason;
+        _surveyed.UnionWith(s.Surveyed);
+        _skipped.UnionWith(s.Skipped);
+        _markers = s.Markers;
+        _alreadyMarked = s.AlreadyMarked;
+        Phase = s.Phase is ScoutPhase.Travelling or ScoutPhase.Scanning or ScoutPhase.Returning ? s.Phase : ScoutPhase.Searching;
+        _phaseStart = now;
+        _nextWorkCheck = now + 2;
+        _resuming = true;
+        _resumeStart = now;
+        Headline = "Resuming";
+        Detail = "Picking up where it was when the world was saved";
         Report(ship, radius);
     }
 
@@ -160,6 +208,8 @@ internal sealed class ScoutMission
             else if (s.ReturnOnDamage && damage != null)
                 ReturnHome($"damage: {damage}", now);
         }
+        if (_resuming && Flying)
+            return Resumed(ship, now);
 
         // Everything known is an obstacle, not just the asteroids being surveyed.
         var solid = new List<Obstacle>(_board.Known.Count + around.Others.Count + 2 * around.Scouts.Count);
@@ -287,6 +337,28 @@ internal sealed class ScoutMission
                 cmd = FlightController.Hold(ship);
                 break;
         }
+        return cmd;
+    }
+
+    /// <summary>Holds still after the world has loaded until the asteroids around it are listed and measured again,
+    /// then goes on with what it was doing. To an asteroid that hasn't turned up again: on to the next one.</summary>
+    private FlightCommand Resumed(in ShipState ship, double now)
+    {
+        var cmd = FlightController.Hold(ship);
+        double waited = now - _resumeStart;
+        bool known = _board.Known.Count > 0 && _board.Known.All(a => a.Measured);
+        if (waited < ResumeSettleSeconds || (!known && waited < MeasureSeconds))
+        {
+            Headline = "Resuming";
+            Detail = $"Picking up where it was when the world was saved - {_board.Known.Count} asteroid(s) known so far";
+            return cmd;
+        }
+        _resuming = false;
+        Log.Write($"Scout {Number}: going on with {Phase}{(_targetKey != null ? $" (asteroid {_targetKey})" : "")} after {waited:0.0} s, {_board.Known.Count} asteroid(s) known.");
+        if (Phase is ScoutPhase.Travelling or ScoutPhase.Scanning && _board.Find(_targetKey) == null)
+            NextTarget(now, ship.Position);
+        else
+            Enter(Phase, now);
         return cmd;
     }
 

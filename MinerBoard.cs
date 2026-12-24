@@ -146,6 +146,34 @@ internal sealed class MinerBoard
         return (withOre, unknown);
     }
 
+    /// <summary>What the miners know and who works where, for the missions file. Ore markers aren't in it: those are
+    /// the player's, saved with the world.</summary>
+    public MinerBoardSave Save() => new()
+    {
+        Known = _known.Values.Select(AsteroidSave.Of).ToList(),
+        Claims = new Dictionary<string, int>(_claims),
+        Found = _found.ToDictionary(p => p.Key, p => p.Value.ToList()),
+        Scanned = _scanned.ToList(),
+        Spent = _spent.Select(p => new List<string> { p.Rock, p.Ore }).ToList(),
+    };
+
+    /// <summary>As it was when the world was saved. A miner that doesn't come back lets go of its asteroid with
+    /// <see cref="Release"/>.</summary>
+    public void Restore(MinerBoardSave s)
+    {
+        foreach (var a in s.Known)
+            _known[a.Key] = a.ToInfo();
+        foreach (var (rock, miner) in s.Claims)
+            _claims[rock] = miner;
+        foreach (var (rock, ores) in s.Found)
+            _found[rock] = new HashSet<string>(ores, StringComparer.OrdinalIgnoreCase);
+        _scanned.UnionWith(s.Scanned);
+        foreach (var pair in s.Spent)
+            if (pair.Count == 2)
+                _spent.Add((pair[0], pair[1].ToLowerInvariant()));
+        _seenRocks = null;   // the next Refresh takes the asteroids streamed in this session on top
+    }
+
     /// <summary>Whether an asteroid has no ore marker at all.</summary>
     public bool Untagged(string rock) => !_tagged.ContainsKey(rock);
 

@@ -127,6 +127,23 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   the tab) sends it home to stay. Low fuel sends it home to wait: it goes out again when it has been refuelled.
 - The status panel at the top left lists drones that are out, and for a while after each change of what they are doing.
 
+## Saving and loading
+
+- **What the drones are doing is kept with every save** - saved by hand, autosaved, or saved on the way out. Load that save
+  and each scout and mining drone that was out picks up where it was: a scout flies on to the asteroid it was heading for (or
+  goes on scanning it, or home), with the survey's shares and what was already surveyed as they were; a mining drone goes on
+  with the very hole it was drilling, or flying, docking, unloading or waiting, and still knows its dock.
+- After the load the drones hold still for a few seconds, until the asteroids around them are listed again ("Resuming" in
+  the panel), then carry on. Timeouts (a scan, a hole that doesn't get deeper) start afresh.
+- Each save, and each autosave slot, has its own record, so loading an older autosave picks up the missions as they were
+  in *that* one. Kept in `%APPDATA%\SpaceEngineers2\MiningScout\Missions\`, beside the plugin's log - the game's save itself
+  is not changed. A save made while no drone was out has no record.
+- A drone is found again by its **ship's name and where it was when the world was saved**, so don't rename it in between.
+  One whose ship can't be found within about 15 seconds of the load (or that can't fly any more - no Scout Core, no thrust...)
+  is dropped, the tab says so, and its share of the work goes to the others.
+- Loading a world that was saved before this version, or without the plugin, works as before: drones out in it let go of
+  their controls and stop.
+
 ## Keys
 
 - `NumpadDivide` - while scouts or mining drones are out: all return home now - id `returnHome`
@@ -140,8 +157,9 @@ Settings are kept in `scout-settings.json` next to the DLL, and each drone's ore
 - Prototype: single player only.
 - Range tops out around 10 km: the game only streams asteroids that far around *you*. If you fly off, scouts finish what they
   knew about but don't learn of new asteroids back there.
-- Surveys aren't saved. If you load a world that was saved while scouts were out, they let go of their controls about two
-  seconds later and stop where they are: start them again, or fly them home.
+- Missions are kept with saves (see *Saving and loading*), but what the game keeps going on its own is not paused for it:
+  for the two seconds after a load until the drones take over again, each ship goes on with the last stick input and drill
+  setting the save had - which was what it was doing anyway.
 - Scouts are told apart by ship name and place, so give them different names if you want to recognise them in the list.
 - **The Scout Core and the Mining Core only exist while this plugin is loaded.** If you load a world without the plugin, the
   game drops them from it and keeps the rest of each ship; save that world and they are gone for good.
@@ -154,11 +172,10 @@ Settings are kept in `scout-settings.json` next to the DLL, and each drone's ore
 - Mining part of a large ore deposit moves the centre of what is left. If it moves more than 80 m, the next
   survey marks it again.
 - Mining drones, further:
-  - A mission isn't saved. Load a world that was saved while drones were out, and they switch their drills off, let go of their
-    controls and stop where they are. Dock them and press Start again.
   - A drone remembers its dock as a place on the grid it was connected to, so a dock that moves (a carrier) is found again as long
     as it is still there; it does not chase a dock that is under way.
-  - Markers of ore that has been mined out are not removed. The drone remembers for the session that there is nothing left there.
+  - Markers of ore that has been mined out are not removed. The drones remember that there is nothing left there for the session,
+    and in saves made while one of them is out.
   - It mines everything inside the hole it cuts, so stone comes home with the ore.
   - It has to be able to fly straight out from its connector, about one and a half times its own size, and to turn round
     there.

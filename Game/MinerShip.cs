@@ -72,8 +72,9 @@ internal sealed class MinerShip : IDrone
     private string Tag => $"Miner {Number - Drones.FirstMiner + 1} \"{Name}\"";
 
     /// <summary>Puts a ship to work, or says why that can't be done.</summary>
+    /// <param name="resume">The work it was doing when the world was saved, to pick up instead of starting afresh.</param>
     public static MinerShip? Launch(Session server, Entity entity, CubeGridComponent grid, string name, int number, MinerBoard board,
-                                    IReadOnlyCollection<IDrone> others, double now, out string? why)
+                                    IReadOnlyCollection<IDrone> others, double now, out string? why, MinerSave? resume = null)
     {
         string tag = $"Miner {number - Drones.FirstMiner + 1} \"{name}\"";
         var gear = new MinerGear(entity, grid, () => tag);
@@ -101,7 +102,7 @@ internal sealed class MinerShip : IDrone
                 _drillsDownSince = now,
                 _nextSlowCheck = now + 1 + number % 10 * 0.1,   // not all in the same tick
             };
-            try { miner.Begin(ship, holding, now); }
+            try { miner.Begin(ship, holding, now, resume); }
             catch
             {
                 miner.End("it couldn't start");   // lets go of the ship again
@@ -116,7 +117,7 @@ internal sealed class MinerShip : IDrone
         }
     }
 
-    private void Begin(ShipState ship, ConnectorComponent? holding, double now)
+    private void Begin(ShipState ship, ConnectorComponent? holding, double now, MinerSave? resume)
     {
         ship.Nose = _rig.Nose;
         _control.Setup();
@@ -125,6 +126,11 @@ internal sealed class MinerShip : IDrone
         _settings = MinerSettingsStore.For(Name);
         _cargo = _gear.Cargo();
         _wasDocked = holding != null;
+        if (resume != null)
+        {
+            Continue(ship, holding, now, resume);
+            return;
+        }
         if (holding != null)
             RememberDock(holding, ship);
         _mission.Start(ship, Name, now, Senses(holding != null));
@@ -148,6 +154,65 @@ internal sealed class MinerShip : IDrone
         else if (holding == null)
             Note = _gear.HasConnector ? "It isn't docked, so it will come back to this spot and wait to be emptied. Dock it before Start and it docks and unloads by itself."
                 : "It has no connector, so it will come back to this spot and wait to be emptied.";
+    }
+
+    /// <summary>Picks up the work it was doing when the world was saved.</summary>
+    private void Continue(in ShipState ship, ConnectorComponent? holding, double now, MinerSave resume)
+    {
+        string dock = RestoreDock(resume, holding);
+        _mission.Resume(resume, ship, Name, now, Senses(holding != null));
+        Remember(ship);
+        string hole = resume.Drilling is { } d ? $", hole {d.Bore + 1} of {d.Bores.Count}" : "";
+        Log.Write($"{Tag} picked up where it was when the world was saved: {resume.Phase}{(resume.Job != null ? $" at asteroid {resume.Job.Rock.Key}" : "")}{hole}, " +
+                  $"{(holding != null ? "docked" : "not docked")}, {dock}. {resume.Trips} load(s) brought home so far. " +
+                  $"Fuel {_control.FuelPercent:0}%, cargo {_cargo.Percent:0}% ({_cargo.OreKg:0} kg ore). Around it: {_probe.Summary}.");
+    }
+
+    /// <summary>Finds the dock it had again: the grid its connector holds, else the grid of that name nearest to where
+    /// the dock was.</summary>
+    /// <returns>What became of it, for the log.</returns>
+    private string RestoreDock(MinerSave s, ConnectorComponent? holding)
+    {
+        if (s.Dock is not { } saved)
+            return "it has no dock";
+        Entity? dock = null;
+        if (holding?.GetConnectedRoot() is Entity root && root.TryGet<CubeGridComponent>()?.DisplayName.ToString() == saved.Grid.Name)
+            dock = root;
+        dock ??= SavedShips.Find(_server, saved.Grid, new HashSet<Entity> { Entity })?.Entity;
+        if (dock == null)
+        {
+            Log.Write($"{Tag}: its dock \"{saved.Grid.Name}\" wasn't found near {Asteroids.Fmt(saved.Grid.Origin.ToD())}.");
+            return $"its dock \"{saved.Grid.Name}\" wasn't found, so it can't dock again";
+        }
+        _dock = dock;
+        _dockPosition = saved.Position.ToD();
+        _dockNose = saved.Nose.ToD();
+        _dockUp = saved.Up.ToD();
+        _dockOut = saved.Out.ToD();
+        _gear.HomeConnector = holding ?? (s.HomeConnector is V3 at ? _gear.ConnectorAt(at.ToD()) : null);
+        return $"its dock \"{saved.Grid.Name}\" found{(_gear.HomeConnector == null ? ", but not the connector it docks with: any of its connectors will do" : "")}";
+    }
+
+    /// <summary>Its work, for the missions file, with which ship it is, where it docks and with which connector.</summary>
+    public MinerSave Save()
+    {
+        var s = _mission.Save();
+        s.Ship = new ShipRef { Name = Name, Origin = V3.Of(_position), Speed = _speed };
+        if (DockNow(out _) != null && _dock is { } dock)
+        {
+            ShipControl.Origin(dock, out var at, out double speed);
+            s.Dock = new DockSave
+            {
+                Grid = new ShipRef { Name = dock.TryGet<CubeGridComponent>()?.DisplayName.ToString() ?? "", Origin = V3.Of(at), Speed = speed },
+                Position = V3.Of(_dockPosition),
+                Nose = V3.Of(_dockNose),
+                Up = V3.Of(_dockUp),
+                Out = V3.Of(_dockOut),
+            };
+        }
+        if (_gear.HomeConnector is { } connector)
+            s.HomeConnector = V3.Of(_gear.LocalOf(connector));
+        return s;
     }
 
     /// <summary>The dock is the grid its connector holds; "out" is the way its connector faces away from.</summary>

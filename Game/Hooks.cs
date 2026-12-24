@@ -1,8 +1,11 @@
 using System.Reflection;
 using HarmonyLib;
 using Keen.Game2.Client.UI.TerminalScreen;
+using Keen.Game2.Game.SessionComponents;
+using Keen.Game2.Simulation.RuntimeSystems.Saves;
 using Keen.Game2.Simulation.WorldObjects.Tools.Voxels;
 using Keen.VRage.DCS.Scenes;
+using Keen.VRage.Library.Filesystem.StorageManagers;
 using SE2Core;
 
 namespace SE2MiningScout.Game;
@@ -21,11 +24,13 @@ namespace SE2MiningScout.Game;
 ///   DroneTab   - "Mining Drone" sub-tab in the terminal of a ship with a Mining Core.
 ///   Markers    - GPS markers for ore finds (public API, no patch).
 ///   Hud        - status panel on screen while scouts are busy, plus the hotkeys.
+///   Saves      - what the scouts and miners are doing is kept with every save and picked up again when it is loaded
+///                (see MissionSaves). Off, they stop at a load as before; nothing else changes.
 /// </summary>
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Block = null!, Autopilot = null!, Mining = null!, Client = null!, Tab = null!, DroneTab = null!, Markers = null!, Hud = null!;
+    public static Feature Block = null!, Autopilot = null!, Mining = null!, Client = null!, Tab = null!, DroneTab = null!, Markers = null!, Hud = null!, Saves = null!;
 
     internal static PropertyInfo? SubScreensProperty;
     internal static FieldInfo? SubScreenHeaderField;
@@ -60,6 +65,20 @@ internal static class Hooks
         Markers = Feature.Define("Ore GPS markers", _ => { }, Client);
 
         Hud = Feature.Define("HUD status and hotkeys", _ => { }, Client);
+
+        Saves = Feature.Define("Missions kept with saves", f =>
+        {
+            // Every save (by hand, autosave, on the way out) captures the world in SaveSessionStateToContainerAsync, on
+            // the server's thread: Serialize() takes the entities, then this takes the session components, before the
+            // first await. Not that method itself: the game's DLLs are precompiled (ReadyToRun) and its small async stub
+            // is inlined into its callers, so a patch on it never runs (seen in game). This one is large and private,
+            // called only there.
+            f.Prefix(typeof(WorldSessionComponent), "CaptureSessionComponentsSnapshot", typeof(Hooks), nameof(SavingPrefix));
+            // ... and is done here, with its name and autosave slot.
+            f.Prefix(typeof(SaveSessionComponent), "NotifyClientSaveCompletedAsync", typeof(Hooks), nameof(SavedPrefix));
+            // A save has been loaded: which one.
+            f.Prefix(typeof(SaveSessionComponent), "NotifySessionStartedAsync", typeof(Hooks), nameof(LoadedPrefix));
+        }, Autopilot);
     }
 
     /// <summary>Engine thread, 1 Hz (called by the plugin's pump).</summary>
@@ -81,12 +100,20 @@ internal static class Hooks
         {
             Autopilot.Run(() => ServerScout.Tick(server));
             Mining.Run(() => ServerMiner.Tick(server));
+            Saves.Run(() => MissionSaves.Tick(ServerScout.Now));
             return;
         }
         var client = Sessions.Client;
         if (client != null && ReferenceEquals(__instance, client.Scene))
             Client.Run(() => ClientScout.Tick(client));
     }
+
+    // Each catches what goes wrong itself: a save must never fail because of the plugin.
+    private static void SavingPrefix() => MissionSaves.Capturing();
+
+    private static void SavedPrefix(ContainerId containerId, BackupId? backupId) => MissionSaves.Saved(containerId, backupId);
+
+    private static void LoadedPrefix(ContainerId containerId, BackupId? backupId) => MissionSaves.Loaded(containerId, backupId);
 
     private static void TerminalCtorPostfix(TerminalScreenViewModel __instance)
     {

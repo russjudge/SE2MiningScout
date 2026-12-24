@@ -371,6 +371,24 @@ internal sealed class MinerGear
         }
     }
 
+    /// <summary>Where on the ship a connector is, grid local: the same after a save, so it is found again by it.</summary>
+    public Vector3D LocalOf(ConnectorComponent connector) =>
+        WorldTransform.TransformInv(connector.Entity.Data.GetWorldTransform().Position, _ship.Data.GetWorldTransform());
+
+    /// <summary>The ship's connector at that place (grid local), or null if there is none there now.</summary>
+    public ConnectorComponent? ConnectorAt(Vector3D local)
+    {
+        ConnectorComponent? best = null;
+        double bestDist = 0.3;
+        foreach (var c in _connectors)
+        {
+            double d = Vector3D.Distance(LocalOf(c.Connector), local);
+            if (d < bestDist)
+                (bestDist, best) = (d, c.Connector);
+        }
+        return best;
+    }
+
     public void Undock(double now)
     {
         if (now < _nextDockTry)

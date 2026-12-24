@@ -57,6 +57,8 @@ internal sealed class MinerMission
     private const double FuelToLeave = 2;         // percent above the return level before it goes out again
     private const int DockTries = 3;
     private const double RetrySeconds = 600;      // an asteroid it couldn't get to or scan gets another try after this long
+    private const double ResumeSettleSeconds = 2; // after a load, at least this long before going on: the asteroid list comes in
+    private const double ResumeWaitSeconds = 20;  // ... or this long if their sizes aren't in yet
 
     private enum After { NextBore, Resurvey, GoHome }
 
@@ -91,6 +93,8 @@ internal sealed class MinerMission
     // Drilling
     private BorePlan? _plan;
     private OreField? _ore;
+    private IReadOnlyList<Vector3D>? _orePoints;   // what _ore was made from, for the missions file
+    private double[]? _oreSaved;                   // ... as it is written there, worked out once per body of ore
     private int _bore;
     private bool _lined;                    // on the hole's line (else: flying to its far end, out in the open)
     private Attitude _attitude;
@@ -111,6 +115,10 @@ internal sealed class MinerMission
     // Docking
     private int _dockStep, _dockTries;
     private double _stepStart;
+
+    // Picked up after a load: holding until it knows its surroundings
+    private bool _resuming;
+    private double _resumeStart;
 
     public MinerMission(int number, MinerBoard board, DrillRig rig)
     {
@@ -141,12 +149,12 @@ internal sealed class MinerMission
     public bool WantUnload { get; private set; }
 
     /// <summary>Set while the asteroid needs an ore scan that hasn't been started.</summary>
-    public AsteroidInfo? ScanRequest => Phase == MinerPhase.Surveying && !_scanRequested && _scan == null && _body == null ? _job?.Rock : null;
+    public AsteroidInfo? ScanRequest => Phase == MinerPhase.Surveying && !_resuming && !_scanRequested && _scan == null && _body == null ? _job?.Rock : null;
     public void ScanStarted() => _scanRequested = true;
 
     /// <summary>Set while it needs to know where exactly the ore of these deposits is.</summary>
     public (AsteroidInfo Rock, IReadOnlyList<Deposit> Deposits)? ReadRequest =>
-        Phase == MinerPhase.Surveying && _body != null && !_readRequested && _read == null && _job != null ? (_job.Rock, _body) : null;
+        Phase == MinerPhase.Surveying && !_resuming && _body != null && !_readRequested && _read == null && _job != null ? (_job.Rock, _body) : null;
     public void ReadStarted() => _readRequested = true;
 
     /// <summary>Once, when it is switched on. A new start gets a new mission.</summary>
@@ -160,6 +168,198 @@ internal sealed class MinerMission
         Headline = "Starting";
         Detail = "Looking for ore to mine...";
         Report(ship, 10, senses);
+    }
+
+    // ------------------------------------------------------------------ kept with saves
+
+    /// <summary>What it is doing, for the missions file. The ship, its dock and its connector are added by the Game\ side.</summary>
+    public MinerSave Save()
+    {
+        var s = new MinerSave
+        {
+            Number = Number,
+            Phase = Phase,
+            Trips = Trips,
+            Reason = _reason,
+            GoHome = _goHome,
+            Finishing = _finishing,
+            EverLeft = _everLeft,
+            Carrying = _carrying,
+            HomeChecked = _homeChecked,
+            HomeGate = _homeGate is Vector3D gate ? V3.Of(gate) : null,
+            BackOff = _backOff,
+            BackOffKnown = _backOffKnown,
+            HasDock = _hasDock,
+            StartPosition = V3.Of(_start.Position),
+            StartNose = V3.Of(_start.Attitude.Nose),
+            StartUp = V3.Of(_start.Attitude.Up),
+            Skipped = _skipped.ToList(),
+            GaveUp = _gaveUp.Select(V3.Of).ToList(),
+            Job = _job == null ? null : new JobSave { Rock = AsteroidSave.Of(Rock()), Prospect = _job.Prospect, Ores = _job.Ores.ToList() },
+            LastBody = _lastBody is { } last ? V3.Of(last.Centre) : null,
+            LastBodyVoxels = _lastBody?.Voxels ?? 0,
+            DockTries = _dockTries,
+        };
+        if (_plan is { } plan && _orePoints != null && Phase is MinerPhase.Approaching or MinerPhase.Boring or MinerPhase.Retreating)
+        {
+            s.Drilling = new DrillingSave
+            {
+                Dir = V3.Of(plan.Dir),
+                Centre = V3.Of(plan.Centre),
+                Voxels = plan.Voxels,
+                Bores = plan.Bores.Select(b => new BoreSave { Line = V3.Of(b.Line), From = b.From, To = b.To, Voxels = b.Voxels }).ToList(),
+                Ore = _oreSaved ??= Flatten(_orePoints, plan.Centre),
+                BodyOres = _bodyOres,
+                Bore = _bore,
+                Lined = _lined,
+                Nose = V3.Of(_attitude.Nose),
+                Up = V3.Of(_attitude.Up),
+                ToolOffset = V3.Of(_toolOffset),
+                Line = V3.Of(_line),
+                GateZ = _gateZ,
+                StageZ = _stageZ,
+                TouchZ = _touchZ,
+                TargetZ = _targetZ,
+                DugZ = _dugZ,
+                RoomZ = _roomZ,
+                RoomAt = _roomAt,
+                StuckZ = _stuckZ,
+                HeldUp = _heldUp,
+                BlockedHoles = _blockedHoles,
+                After = _after.ToString(),
+                NextLine = _nextLine is Vector3D next ? V3.Of(next) : null,
+            };
+        }
+        return s;
+    }
+
+    private static double[] Flatten(IReadOnlyList<Vector3D> points, Vector3D centre)
+    {
+        var flat = new double[points.Count * 3];
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector3D p = points[i] - centre;
+            flat[3 * i] = Math.Round(p.X, 2);
+            flat[3 * i + 1] = Math.Round(p.Y, 2);
+            flat[3 * i + 2] = Math.Round(p.Z, 2);
+        }
+        return flat;
+    }
+
+    /// <summary>Instead of <see cref="Start"/>: picks up work that was under way when the world was saved - in the
+    /// middle of a hole too. It holds still until it knows the asteroids around it again, then goes on. Its claim on
+    /// the asteroid comes back with the board (<see cref="MinerBoard.Restore"/>).</summary>
+    public void Resume(MinerSave s, in ShipState ship, string gridName, double now, in MinerSenses senses)
+    {
+        GridName = gridName;
+        Trips = s.Trips;
+        _reason = s.Reason;
+        _goHome = s.GoHome;
+        _finishing = s.Finishing;
+        _everLeft = s.EverLeft;
+        _carrying = s.Carrying;
+        _homeChecked = s.HomeChecked;
+        _homeGate = s.HomeGate?.ToD();
+        _backOff = s.BackOff;
+        _backOffKnown = s.BackOffKnown;
+        _hasDock = s.HasDock;
+        _start = new Pose(s.StartPosition.ToD(), new Attitude(s.StartNose.ToD(), s.StartUp.ToD()));
+        _skipped.UnionWith(s.Skipped);
+        _skippedAt = now;
+        _gaveUp.AddRange(s.GaveUp.Select(v => v.ToD()));
+        _job = s.Job == null ? null : new MinerJob(s.Job.Rock.ToInfo(), s.Job.Prospect, s.Job.Ores);
+        _lastBody = s.LastBody is V3 last ? (last.ToD(), s.LastBodyVoxels) : null;
+        _dockTries = s.DockTries;
+
+        Phase = s.Phase;
+        // In the rock without the plan it had: back to looking at the ore, which makes a new one from what is left.
+        if (Phase is MinerPhase.Approaching or MinerPhase.Boring or MinerPhase.Retreating && (s.Drilling == null || !RestoreDrilling(s.Drilling)))
+            Phase = MinerPhase.Surveying;
+        // Work at an asteroid it no longer knows: home.
+        if (Phase is MinerPhase.Undocking or MinerPhase.Travelling or MinerPhase.Surveying && _job == null)
+            Phase = MinerPhase.Returning;
+        _phaseStart = now;
+        _nextJobCheck = now + SearchSeconds;
+        _resuming = true;
+        _resumeStart = now;
+        Headline = "Resuming";
+        Detail = "Picking up where it was when the world was saved";
+        Report(ship, 10, senses);
+    }
+
+    private bool RestoreDrilling(DrillingSave d)
+    {
+        var bores = d.Bores.Select(b => new Bore(b.Line.ToD(), b.From, b.To, b.Voxels)).ToList();
+        if (bores.Count == 0 || d.Bore < 0 || d.Bore >= bores.Count || d.Ore.Length < 3 || d.Ore.Length % 3 != 0)
+            return false;
+        Vector3D centre = d.Centre.ToD();
+        var ore = new List<Vector3D>(d.Ore.Length / 3);
+        for (int i = 0; i < d.Ore.Length; i += 3)
+            ore.Add(centre + new Vector3D(d.Ore[i], d.Ore[i + 1], d.Ore[i + 2]));
+        _plan = new BorePlan(d.Dir.ToD(), centre, bores, d.Voxels);
+        _ore = new OreField(ore);
+        _orePoints = ore;
+        _oreSaved = d.Ore;
+        _bodyOres = d.BodyOres;
+        _bore = d.Bore;
+        _lined = d.Lined;
+        _attitude = new Attitude(d.Nose.ToD(), d.Up.ToD());
+        _toolOffset = d.ToolOffset.ToD();
+        _line = d.Line.ToD();
+        _gateZ = d.GateZ;
+        _stageZ = d.StageZ;
+        _touchZ = d.TouchZ;
+        _targetZ = d.TargetZ;
+        _dugZ = d.DugZ;
+        _roomZ = d.RoomZ;
+        _roomAt = d.RoomAt;
+        _stuckZ = d.StuckZ;
+        _heldUp = d.HeldUp;
+        _blockedHoles = d.BlockedHoles;
+        _after = Enum.TryParse<After>(d.After, out var after) ? after : After.Resurvey;
+        if (_after == After.NextBore && _bore + 1 >= bores.Count)
+            _after = After.Resurvey;
+        _nextLine = d.NextLine?.ToD();
+        return true;
+    }
+
+    /// <summary>Holds still after the world has loaded until the asteroids around it are listed and measured again (at
+    /// home there is no need), then goes on with what it was doing, timers started afresh.</summary>
+    private FlightCommand Resumed(in ShipState ship, double now, in MinerSenses senses)
+    {
+        var hold = senses.Docked ? default : FlightController.Hold(ship);
+        double waited = now - _resumeStart;
+        bool atHome = Phase is MinerPhase.Waiting or MinerPhase.Unloading || (Phase == MinerPhase.Undocking && senses.Docked);
+        bool known = _board.Known.Count > 0 && _board.Known.All(a => a.Measured);
+        if (!atHome && (waited < ResumeSettleSeconds || (!known && waited < ResumeWaitSeconds)))
+        {
+            Headline = "Resuming";
+            Detail = $"Picking up where it was when the world was saved - {_board.Known.Count} asteroid(s) known so far";
+            return hold;
+        }
+        _resuming = false;
+        Log.Write($"Miner {Number}: going on with {Phase}{(_job != null ? $" at asteroid {_job.Rock.Key}" : "")}" +
+                  $"{(_plan != null && Phase is MinerPhase.Approaching or MinerPhase.Boring or MinerPhase.Retreating ? $", hole {_bore + 1} of {_plan.Bores.Count}" : "")} after {waited:0.0} s.");
+        Enter(Phase, now);
+        switch (Phase)
+        {
+            case MinerPhase.Approaching:
+                _nextLook = 0;
+                _clear = 0;
+                break;
+            case MinerPhase.Boring:
+                // The drills start again from off, and get their settling time.
+                _action = DrillAction.None;
+                _actionSince = now;
+                _clearSince = _stuckSince = null;
+                _progressAt = now;
+                _roomSince = now;
+                break;
+            case MinerPhase.Waiting or MinerPhase.Unloading:
+                _nextJobCheck = now + SearchSeconds;
+                break;
+        }
+        return hold;
     }
 
     /// <summary>Come home and stay there.</summary>
@@ -239,6 +439,8 @@ internal sealed class MinerMission
         }
         if (!_everLeft && Vector3D.Distance(ship.Position, _start.Position) > 30)
             _everLeft = true;
+        if (_resuming && Active)
+            return Resumed(ship, now, senses);
 
         var room = new Clearance(around.ShipRadius);
 
@@ -624,6 +826,8 @@ internal sealed class MinerMission
         _plan = plan;
         _blockedHoles = 0;
         _ore = new OreField(read.Ore!);
+        _orePoints = read.Ore;
+        _oreSaved = null;
         _attitude = ship.Attitude.Facing(plan.Dir);
         _toolOffset = _attitude.Offset(_rig.Tool);
         _bore = 0;

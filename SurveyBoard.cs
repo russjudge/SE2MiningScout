@@ -80,6 +80,53 @@ internal sealed class SurveyBoard
         Count();
     }
 
+    /// <summary>The survey as it is, for the missions file.</summary>
+    public SurveySave Save() => new()
+    {
+        Known = _known.Values.Select(AsteroidSave.Of).ToList(),
+        Surveyed = _surveyed.ToList(),
+        Skipped = _skipped.ToDictionary(p => p.Key, p => p.Value.ToList()),
+        Homes = _homes.Select(V3.Of).ToList(),
+        Members = _members.Values.Select(m => new SurveyMemberSave
+        {
+            Number = m.Number,
+            Home = V3.Of(m.Home),
+            Position = V3.Of(m.Position),
+            Claim = m.Claim,
+            Tour = m.Tour.Select(a => a.Key).ToList(),
+        }).ToList(),
+    };
+
+    /// <summary>The survey as it was when the world was saved, its scouts included, each with the work it had. A scout
+    /// that doesn't come back is taken off with <see cref="Leave"/>, and the others share its work.</summary>
+    public void Restore(SurveySave s)
+    {
+        _known.Clear();
+        _surveyed.Clear();
+        _skipped.Clear();
+        _members.Clear();
+        _homes.Clear();
+        foreach (var a in s.Known)
+            _known[a.Key] = a.ToInfo();
+        _surveyed.UnionWith(s.Surveyed);
+        foreach (var (key, who) in s.Skipped)
+            _skipped[key] = new HashSet<int>(who);
+        _homes.AddRange(s.Homes.Select(h => h.ToD()));
+        foreach (var m in s.Members)
+            _members[m.Number] = new Member
+            {
+                Number = m.Number,
+                Home = m.Home.ToD(),
+                Position = m.Position.ToD(),
+                Claim = m.Claim,
+                Tour = m.Tour.Select(k => Find(k)).Where(a => a.HasValue).Select(a => a!.Value).ToList(),
+            };
+        _seen = null;      // the next Refresh takes the asteroids streamed in this session on top
+        _shareOut = false; // each keeps its own work...
+        _unshared = true;  // ... and what nobody had gets an owner
+        Count();
+    }
+
     /// <summary>A scout stops taking part; what it hadn't done goes to the others.</summary>
     public void Leave(int number)
     {

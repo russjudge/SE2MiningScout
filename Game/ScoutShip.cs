@@ -53,8 +53,9 @@ internal sealed class ScoutShip : IDrone
     private string Tag => $"Scout {Number} \"{Name}\"";
 
     /// <summary>Sends a ship out, or says why that can't be done.</summary>
+    /// <param name="resume">The flight it was on when the world was saved, to pick up instead of starting a new one.</param>
     public static ScoutShip? Launch(Session server, Entity entity, CubeGridComponent grid, string name, int number, SurveyBoard board,
-                                    IReadOnlyCollection<IDrone> others, double now, out string? why)
+                                    IReadOnlyCollection<IDrone> others, double now, out string? why, ScoutSave? resume = null)
     {
         var parts = ScoutParts.Read(grid);
         Vector3 middle = ShipControl.Middle(entity);
@@ -73,7 +74,7 @@ internal sealed class ScoutShip : IDrone
                 return null;
             }
             var scout = new ScoutShip(server, entity, grid, name, number, board, probe, middle) { _parts = parts, _detectorDownSince = now, _nextSlowCheck = now + 1 + number % 10 * 0.1 };   // not all in the same tick
-            try { scout.Begin(ship, now); }
+            try { scout.Begin(ship, now, resume); }
             catch
             {
                 scout.End("it couldn't start");   // lets go of the ship again
@@ -88,11 +89,20 @@ internal sealed class ScoutShip : IDrone
         }
     }
 
-    private void Begin(in ShipState ship, double now)
+    private void Begin(in ShipState ship, double now, ScoutSave? resume)
     {
         _control.Setup();
         _control.BaselineDamage();
         _control.ReadFuel();
+        if (resume != null)
+        {
+            _mission.Resume(resume, ship, Name, _probe.ShipRadius, now);
+            Remember(ship);
+            Log.Write($"{Tag} picked up where it was when the world was saved: {resume.Phase}{(resume.Target != null ? $" (asteroid {resume.Target})" : "")}, " +
+                      $"{resume.Surveyed.Count} asteroid(s) surveyed so far, home at {Asteroids.Fmt(resume.Home.ToD())}, {Vector3D.Distance(ship.Position, resume.Home.ToD()):0} m away. " +
+                      $"Fuel {_control.FuelPercent:0}%. Around it: {_probe.Summary}.");
+            return;
+        }
         _mission.Start(ship, Name, _probe.ShipRadius, now);
         Remember(ship);
         Log.Write($"{Tag} started at {Asteroids.Fmt(ship.Position)}: mass {ship.Mass:0} kg, " +
@@ -102,6 +112,14 @@ internal sealed class ScoutShip : IDrone
     }
 
     public void ReturnHome(string reason, double now) => _mission.ReturnHome(reason, now);
+
+    /// <summary>Its flight, for the missions file, with which ship it is.</summary>
+    public ScoutSave Save()
+    {
+        var s = _mission.Save();
+        s.Ship = new ShipRef { Name = Name, Origin = V3.Of(_position), Speed = _speed };
+        return s;
+    }
 
     /// <summary>One tick of flying. Afterwards <see cref="Flying"/> tells whether it is still out.</summary>
     public void Tick(double now, ScoutSettings settings, IReadOnlyCollection<IDrone> flying)
