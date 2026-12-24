@@ -1,14 +1,16 @@
-"""Writes the definition files of the plugin's blocks (Scout Core, Mining Core) into Content/<block>, shaped like the
-stock Control Panel 25's. Usage: make_definitions.py <Content folder> <ScoutCore|MiningCore>
+"""Writes the definition files of the plugin's blocks (Scout Core, Mining Core, Mining Scout Status Core) into
+Content/<block>, shaped like the stock Control Panel 25's. Usage: make_definitions.py <Content folder> <ScoutCore|MiningCore|StatusCore>
 Run again after changing a name, the recipe or the construction stages. The GUIDs are part of saved games: never change them."""
 import json, os, sys
 
 # folder: (file prefix, GUID stem, name, description, order in the build menu, lit parts)
 BLOCKS = {
     "ScoutCore": ("ScoutCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c25", "Scout Core", 10, ["EmissiveGreen", "EmissiveWhite"],
-                  "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up on the Mining Scout page of the ship's terminal."),
+                  "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up in the terminal: Control, then select the Scout Core."),
     "MiningCore": ("MiningCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c26", "Mining Core", 11, ["PaintedMetalYellow", "EmissiveWhite"],
-                   "The brain of a mining drone. With drills on the same ship it flies the ship to the ore you choose, mines until the cargo is nearly full, brings the ore home and goes out again. Set it up on the Mining Drone page of the ship's terminal."),
+                   "The brain of a mining drone. With drills on the same ship it flies the ship to the ore you choose, mines until the cargo is nearly full, brings the ore home and goes out again. Set it up in the terminal: Control, then select the Mining Core."),
+    "StatusCore": ("StatusCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c27", "Mining Scout Status Core", 12, ["EmissiveWhite", "EmissiveGreen", "PaintedMetalYellow"],
+                   "Shows what your mining scouts and mining drones are doing on a screen you choose - an LCD panel or a cockpit screen - instead of on your HUD. It hears a drone by radio: this grid and the drone each need a working antenna in range, unless the drone is this same ship. Set it up in the terminal: Control, then select the Mining Scout Status Core."),
 }
 FOLDER = sys.argv[2] if len(sys.argv) > 2 else "ScoutCore"
 PREFIX, STEM, NAME, ORDER, LIT, DESCRIPTION = BLOCKS[FOLDER]
@@ -75,10 +77,10 @@ COMPOSITE = "VRage:Keen.VRage.DCS.Definitions.EntityCompositeDefinitionObjectBui
 tag = lambda k, v: {"$Key": k, "$Value": v}
 write("ServerComposition", COMPOSITE, G["serverComp"], {
     "TagSlots": {"$DeltaEncoded": True, "RemovedKeys": BREAKABLE_TAGS, "ModifiedKeys": [tag(k, FUNCTIONAL) for k in
-                 ("GridBlockComponent", "MaxHealthComponent", "NO_TERMINAL_FUNCTIONAL", "IBoundsProvider")]},
+                 ("GridBlockComponent", "MaxHealthComponent", "IBoundsProvider")]},  # no NO_TERMINAL_FUNCTIONAL (the Control Panel has it): with it the terminal leaves the block out of its Control page
     "Components": delta(SERVER_KEYS, [update(2, {"Definition": G["modelDef"]}), update(3, {"Definition": G["block"]})], [BREAKABLE])})
 write("ClientComposition", COMPOSITE, G["clientComp"], {
-    "TagSlots": {"$DeltaEncoded": True, "RemovedKeys": BREAKABLE_TAGS, "ModifiedKeys": [tag("NO_TERMINAL_FUNCTIONAL", FUNCTIONAL), tag("BlockDecalReceiverComponent", DECALS)]},
+    "TagSlots": {"$DeltaEncoded": True, "RemovedKeys": BREAKABLE_TAGS, "ModifiedKeys": [tag("BlockDecalReceiverComponent", DECALS)]},
     "Components": delta(CLIENT_KEYS, [update(3, {"Definition": G["modelDef"]}), update(4, {"Definition": G["block"]}),
                                       update(5, {"Definition": "ea688c5e-3d20-4a08-a688-0d726a3554e4"}),  # the Control Panel's sparks and sounds
                                       insert(7, {"Definition": None, "Type": DECAL_TYPE})], [BREAKABLE, CLIENT_REMOVED])})

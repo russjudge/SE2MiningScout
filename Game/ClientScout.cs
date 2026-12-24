@@ -46,7 +46,8 @@ internal static class ClientScout
             ScoutBus.Asteroids = Array.Empty<AsteroidInfo>();
             ScoutBus.Markers = Array.Empty<Marker>();
             _nextMarkers = 0;
-            Log.Write($"Blocks in this world: Scout Core {(CoreBlocks.ScoutCoreInWorld ? "available" : "NOT available")}, Mining Core {(CoreBlocks.MiningCoreInWorld ? "available" : "NOT available")}.");
+            Log.Write($"Blocks in this world: Scout Core {(CoreBlocks.ScoutCoreInWorld ? "available" : "NOT available")}, Mining Core {(CoreBlocks.MiningCoreInWorld ? "available" : "NOT available")}, " +
+                      $"Mining Scout Status Core {(CoreBlocks.StatusCoreInWorld ? "available" : "NOT available")}.");
         }
         double now = Clock.Elapsed.TotalSeconds;
 

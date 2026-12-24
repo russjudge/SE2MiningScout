@@ -34,12 +34,15 @@ internal static class CoreBlocks
 
     private static readonly Block Scout = new("Scout Core", "ScoutCore", "ScoutCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e", "se2miningscout");
     private static readonly Block Miner = new("Mining Core", "MiningCore", "MiningCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c26e", "se2miningscout-miner");
-    private static readonly Block[] Blocks = { Scout, Miner };
+    private static readonly Block Status = new("Mining Scout Status Core", "StatusCore", "StatusCore25", "5c0d7a10-3e52-4b6f-9a41-6d1f0c27e", "se2miningscout-status");
+    private static readonly Block[] Blocks = { Scout, Miner, Status };
 
     /// <summary>The functional block definition: what a placed Scout Core's Definition.Guid is.</summary>
     public static readonly Guid ScoutCoreId = Scout.Ours(0x006);
     /// <summary>The same for a placed Mining Core.</summary>
     public static readonly Guid MiningCoreId = Miner.Ours(0x006);
+    /// <summary>The same for a placed Mining Scout Status Core.</summary>
+    public static readonly Guid StatusCoreId = Status.Ours(0x006);
 
     private const int ServerComposition = 0x004, ClientComposition = 0x005;
 
@@ -137,7 +140,7 @@ internal static class CoreBlocks
             .Where(g => !stock.ContainsKey(Guid.Parse(g))).ToList();
         if (missing.Count > 0)
         {
-            Log.Write($"Scout Core and Mining Core left out: this game build no longer has {string.Join(", ", missing)}. The blocks won't be in this world.");
+            Log.Write($"Scout Core, Mining Core and Mining Scout Status Core left out: this game build no longer has {string.Join(", ", missing)}. The blocks won't be in this world.");
             return null;
         }
         if (Blocks.Any(b => Definitions.Any(d => stock.ContainsKey(b.Ours(d.Id)))))
@@ -163,7 +166,7 @@ internal static class CoreBlocks
             entries.Add(new DefinitionLoadingData(parent.Guid, parent.Type, [], [.. Blocks.Select(b => b.Ours(d.Id))], parent.PartialKind, parent.BaseGuid, parent.Flags));
         }
         var merged = world.MergeWith(new DefinitionList(entries.ToArray()), out _);
-        Log.Write($"Scout Core and Mining Core added to the world's blocks ({stock.Count} -> {merged.Definitions.Count} definitions).");
+        Log.Write($"Scout Core, Mining Core and Mining Scout Status Core added to the world's blocks ({stock.Count} -> {merged.Definitions.Count} definitions).");
         return new DefinitionListLocator(merged);
     }
 
@@ -186,4 +189,5 @@ internal static class CoreBlocks
     /// <summary>For the log: are the blocks really there once a world is running?</summary>
     public static bool ScoutCoreInWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(ScoutCoreId, out Definition? _);
     public static bool MiningCoreInWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(MiningCoreId, out Definition? _);
+    public static bool StatusCoreInWorld => Singleton<DefinitionManager>.Instance.TryGetDefinition(StatusCoreId, out Definition? _);
 }

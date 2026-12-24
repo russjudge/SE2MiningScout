@@ -178,6 +178,96 @@ internal static class ScoutBus
 
     /// <summary>Client tick's description of <see cref="ViewedGrid"/>.</summary>
     public static ViewedShip Viewed { get => _viewed; set => _viewed = value; }
+
+    // ------------------------------------------------------------------ the terminal's Control page
+
+    private static volatile SelectedCore? _selectedCore;
+    private static volatile CoreWhere? _coreWhere;
+    private static volatile CoreFound? _coreFound;
+
+    /// <summary>UI -> server tick: the block selected on the terminal's Control page, when it is one of ours.</summary>
+    public static SelectedCore? SelectedCore { get => _selectedCore; set => _selectedCore = value; }
+
+    /// <summary>Server tick -> client tick: where that block is. Null to have the server look again.</summary>
+    public static CoreWhere? CoreWhere { get => _coreWhere; set => _coreWhere = value; }
+
+    /// <summary>Client tick -> UI: the client's grid that block is on.</summary>
+    public static CoreFound? CoreFound { get => _coreFound; set => _coreFound = value; }
+
+    // ------------------------------------------------------------------ Mining Scout Status Cores
+
+    /// <summary>UI -> server tick: set up a status core, or stop it.</summary>
+    public static readonly ConcurrentQueue<StatusCommand> StatusCommands = new();
+
+    private static volatile IReadOnlyList<StatusCoreView> _statusCores = Array.Empty<StatusCoreView>();
+    private static volatile object? _statusGrid, _statusViewer;
+    private static volatile StatusGrid? _statusViewed;
+
+    /// <summary>Every status core that is set up, as the server sees it. Published by the server tick.</summary>
+    public static IReadOnlyList<StatusCoreView> StatusCores { get => _statusCores; set => _statusCores = value; }
+
+    private static volatile bool _statusResuming;
+
+    /// <summary>Status cores from a save are still to be set up again: one that isn't listed yet may be among them.</summary>
+    public static bool StatusResuming { get => _statusResuming; set => _statusResuming = value; }
+
+    private static volatile bool _statusCoreHere;
+
+    /// <summary>The world has a working Mining Scout Status Core (built, not switched off). Published by the server tick.</summary>
+    public static bool StatusCoreHere { get => _statusCoreHere; set => _statusCoreHere = value; }
+
+    /// <summary>The status goes to a Mining Scout Status Core instead of the HUD: there is a working one in the world
+    /// (set up or not yet), or one is showing on a display. The HUD panel stays away.</summary>
+    public static bool StatusShowing => _statusCoreHere || _statusCores.Any(c => c.Showing);
+
+    /// <summary>The client grid whose status core page is open, for the client tick to describe.</summary>
+    public static object? StatusGridOpen => _statusGrid;
+
+    /// <summary>Client tick's description of <see cref="StatusGridOpen"/>.</summary>
+    public static StatusGrid? StatusViewed { get => _statusViewed; set => _statusViewed = value; }
+
+    /// <summary>A status core page came up (UI thread).</summary>
+    public static void ViewStatus(object page, object grid)
+    {
+        _statusViewer = page;
+        _statusGrid = grid;
+    }
+
+    /// <summary>... and went away: only the page that is up may clear it.</summary>
+    public static void UnviewStatus(object page)
+    {
+        if (!ReferenceEquals(_statusViewer, page))
+            return;
+        _statusViewer = null;
+        _statusGrid = null;
+        _statusViewed = null;
+    }
+}
+
+/// <summary>UI -> server tick: set up the status core at <paramref name="Core"/> on this grid, or with no setup, stop it.
+/// The grid is known by its name and where it is, as the client saw it a moment ago.</summary>
+internal sealed record StatusCommand(string GridName, Vector3D Position, double Speed, Cell Core, StatusSetup? Setup);
+
+/// <summary>A status core that is set up, as the server sees it. Immutable.</summary>
+/// <param name="Showing">It is writing to its display right now.</param>
+/// <param name="Info">What is on the display, or why nothing is.</param>
+/// <param name="Hearing">Which drones it is in contact with.</param>
+/// <param name="Antenna">Its grid's antenna.</param>
+internal sealed record StatusCoreView(string GridName, Vector3D Position, Cell Core, StatusSetup Setup, bool Showing, string Info, string Hearing, string Antenna);
+
+/// <summary>The grid a status core page is open on, as the client sees it: its status cores and its screens.</summary>
+/// <param name="Grid">The client grid (opaque here).</param>
+internal sealed record StatusGrid(object Grid, string Name, Vector3D Position, double Speed, IReadOnlyList<StatusCoreBlock> Cores, IReadOnlyList<StatusScreen> Screens);
+
+/// <summary>A Mining Scout Status Core on the grid: where, its name, and whether it is ready ("ready", "off or no power").</summary>
+internal sealed record StatusCoreBlock(Cell Cell, string Name, string State);
+
+/// <summary>One screen on the grid: an LCD panel has one, a cockpit several.</summary>
+internal sealed record StatusScreen(Cell Block, int Surface, int SurfaceCount, string BlockName, string SurfaceName, int Width, int Height)
+{
+    /// <summary>As the player knows it: the block's name in the terminal, and for a block with several screens the
+    /// screen's name in the game's own LCD settings (some stock seats call theirs "CustomDisplay01"...) and its number.</summary>
+    public string Label => SurfaceCount > 1 ? $"{BlockName} - {SurfaceName} (screen {Surface + 1} of {SurfaceCount})" : BlockName;
 }
 
 /// <summary>What the terminal tabs show about the ship they are open on.</summary>
@@ -232,3 +322,16 @@ internal sealed record MinerFleet(IReadOnlyList<MinerStatus> Miners)
         .Where(m => m.GridName == gridName && Vector3D.Distance(m.Position, position) < 5 + m.Speed * 0.5)
         .MinBy(m => Vector3D.Distance(m.Position, position));
 }
+
+/// <summary>Which of the plugin's blocks a terminal selection is.</summary>
+internal enum CoreKind { Scout, Miner, Status }
+
+/// <summary>The block selected on the terminal's Control page. <paramref name="Key"/> is the id the terminal gave it,
+/// which only the server can turn into the block.</summary>
+internal sealed record SelectedCore(object Key, CoreKind Kind);
+
+/// <summary>Where the server found that block: its grid's name and place, and the block's cell on it.</summary>
+internal sealed record CoreWhere(object Key, string GridName, Vector3D Position, double Speed, Cell Cell);
+
+/// <summary>The client's grid that block is on (an Entity), for the settings panel.</summary>
+internal sealed record CoreFound(object Key, object Grid, string GridName, Cell Cell);

@@ -8,7 +8,7 @@
   "$Value": {
     "Guid": "5c0d7a10-3e52-4b6f-9a41-6d1f0c25e009",
     "Name": "Scout Core",
-    "Description": "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up on the Mining Scout page of the ship's terminal.",
+    "Description": "The brain of a mining scout. With an Ore Detector on the same ship it flies the ship to every asteroid in range and marks the ore it finds. Set it up in the terminal: Control, then select the Scout Core.",
     "OrderingPriority": 0,
     "BlockGroups": [
       {

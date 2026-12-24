@@ -190,6 +190,19 @@ internal sealed class MinersSave
     public List<MinerSave> Miners { get; set; } = new();
 }
 
+// ---------------------------------------------------------------------- status cores
+
+/// <summary>A Mining Scout Status Core that was set up to show on a display: its grid (found again by name and place),
+/// the core's cell on it, and the display's.</summary>
+internal sealed class StatusCoreSave
+{
+    public ShipRef Grid { get; set; } = new();
+    public Cell Core { get; set; }
+    public Cell Display { get; set; }
+    public int Surface { get; set; }
+    public StatusLook Look { get; set; } = new();
+}
+
 // ---------------------------------------------------------------------- the file
 
 internal sealed class MissionFile
@@ -203,10 +216,13 @@ internal sealed class MissionFile
     public DateTime SavedUtc { get; set; }
     public ScoutsSave? Scouts { get; set; }
     public MinersSave? Miners { get; set; }
+    /// <summary>Status cores set up to show on a display (null in files from before there were any).</summary>
+    public List<StatusCoreSave>? StatusCores { get; set; }
 
-    public int Count() => (Scouts?.Scouts.Count ?? 0) + (Miners?.Miners.Count ?? 0);
+    public int Count() => (Scouts?.Scouts.Count ?? 0) + (Miners?.Miners.Count ?? 0) + (StatusCores?.Count ?? 0);
 
-    public string Describe() => $"{Scouts?.Scouts.Count ?? 0} scout(s), {Miners?.Miners.Count ?? 0} mining drone(s)";
+    public string Describe() => $"{Scouts?.Scouts.Count ?? 0} scout(s), {Miners?.Miners.Count ?? 0} mining drone(s)" +
+                                (StatusCores is { Count: > 0 } cores ? $", {cores.Count} status core(s)" : "");
 }
 
 /// <summary>Reads and writes the missions files: %APPDATA%\SpaceEngineers2\MiningScout\Missions\&lt;save&gt;\main.json for a

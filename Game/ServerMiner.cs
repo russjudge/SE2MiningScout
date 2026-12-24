@@ -29,6 +29,9 @@ internal static class ServerMiner
     /// <summary>The miners that are at work, for the scouts and each other to keep clear of.</summary>
     public static IEnumerable<IDrone> Flying => Miners.Values.Where(m => m.Flying);
 
+    /// <summary>The ship of the miner with this number, at work or stopped (server thread).</summary>
+    public static Entity? ShipOf(int number) => Miners.TryGetValue(number, out var m) ? m.Entity : null;
+
     /// <summary>Miners at work, or about to be picked up from a save: there is something to keep with a save.</summary>
     public static bool Busy => ToResume.Count > 0 || Miners.Values.Any(m => m.Flying);
 

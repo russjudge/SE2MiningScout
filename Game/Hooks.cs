@@ -1,6 +1,6 @@
 using System.Reflection;
 using HarmonyLib;
-using Keen.Game2.Client.UI.TerminalScreen;
+using Keen.Game2.Client.UI.TerminalScreen.ControlPanel.Views;
 using Keen.Game2.Game.SessionComponents;
 using Keen.Game2.Simulation.RuntimeSystems.Saves;
 using Keen.Game2.Simulation.WorldObjects.Tools.Voxels;
@@ -20,20 +20,23 @@ namespace SE2MiningScout.Game;
 ///                the game's drills switches off mining only.
 ///   Client     - the same hook on the client's scene: lists asteroids, passes on commands. A feature of its own, so
 ///                errors in it can't switch off the autopilot while ships are flying.
-///   Tab        - "Mining Scout" sub-tab in the terminal of a ship with a Scout Core (settings + Start/Return/Stop).
-///   DroneTab   - "Mining Drone" sub-tab in the terminal of a ship with a Mining Core.
+///   Tab        - the blocks' settings on the terminal's Control page, under the game's own ones for the selected block
+///                (ControlPage); the Scout Core's (settings + Start/Return/Stop) are this feature's.
+///   DroneTab   - the Mining Core's settings there.
 ///   Markers    - GPS markers for ore finds (public API, no patch).
 ///   Hud        - status panel on screen while scouts are busy, plus the hotkeys.
 ///   Saves      - what the scouts and miners are doing is kept with every save and picked up again when it is loaded
 ///                (see MissionSaves). Off, they stop at a load as before; nothing else changes.
+///   Status     - Mining Scout Status Cores write the drones' status on a screen of their grid, by radio (StatusCores);
+///                while the world has a working one, the HUD panel stays hidden. Off, the HUD panel is all there is.
+///   StatusPage - the Mining Scout Status Core's settings there: its screen, colours, size, scrolling.
 /// </summary>
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Block = null!, Autopilot = null!, Mining = null!, Client = null!, Tab = null!, DroneTab = null!, Markers = null!, Hud = null!, Saves = null!;
+    public static Feature Block = null!, Autopilot = null!, Mining = null!, Client = null!, Tab = null!, DroneTab = null!, Markers = null!, Hud = null!, Saves = null!,
+        Status = null!, StatusPage = null!;
 
-    internal static PropertyInfo? SubScreensProperty;
-    internal static FieldInfo? SubScreenHeaderField;
     /// <summary>DrillComponent.GetShapeArgs(bool primary): the ball a drill clears and where it is, as the drill itself works it out.</summary>
     internal static MethodBase? DrillShape;
 
@@ -53,14 +56,10 @@ internal static class Hooks
 
         Client = Feature.Define("Asteroid list and commands", _ => { }, Autopilot);
 
-        Tab = Feature.Define("Mining Scout terminal tab", f =>
-        {
-            f.Postfix(typeof(TerminalScreenViewModel), ".ctor", typeof(Hooks), nameof(TerminalCtorPostfix), allOverloads: true);
-            SubScreensProperty = f.NeedProperty(typeof(TerminalScreenViewModel), "SubScreens");
-            SubScreenHeaderField = f.NeedField(typeof(TerminalSubScreen), "<LocalizedHeader>k__BackingField");
-        }, Client, Block);
+        Tab = Feature.Define("Scout Core settings on the Control page",
+            f => f.Postfix(typeof(BlockControlsScreen), ".ctor", typeof(Hooks), nameof(BlockControlsPostfix)), Client, Block);
 
-        DroneTab = Feature.Define("Mining Drone terminal tab", _ => { }, Tab, Mining);
+        DroneTab = Feature.Define("Mining Core settings on the Control page", _ => { }, Tab, Mining);
 
         Markers = Feature.Define("Ore GPS markers", _ => { }, Client);
 
@@ -79,6 +78,10 @@ internal static class Hooks
             // A save has been loaded: which one.
             f.Prefix(typeof(SaveSessionComponent), "NotifySessionStartedAsync", typeof(Hooks), nameof(LoadedPrefix));
         }, Autopilot);
+
+        // The status on a display instead of the HUD (server tick; public API only).
+        Status = Feature.Define("Mining Scout Status Core", _ => { }, Autopilot, Block);
+        StatusPage = Feature.Define("Mining Scout Status Core settings on the Control page", _ => { }, Tab, Status);
     }
 
     /// <summary>Engine thread, 1 Hz (called by the plugin's pump).</summary>
@@ -88,6 +91,8 @@ internal static class Hooks
         {
             ScoutBus.Fleet = FleetStatus.None;   // back in the menu: the scouts and miners are gone with their world
             ScoutBus.Miners = MinerFleet.None;
+            ScoutBus.StatusCores = Array.Empty<StatusCoreView>();
+            ScoutBus.StatusCoreHere = false;
         }
         Hud.Run(ScoutHud.EnsureInstalled);
     }
@@ -100,12 +105,18 @@ internal static class Hooks
         {
             Autopilot.Run(() => ServerScout.Tick(server));
             Mining.Run(() => ServerMiner.Tick(server));
+            Status.Run(() => StatusCores.Tick(server));
             Saves.Run(() => MissionSaves.Tick(ServerScout.Now));
+            Tab.Run(() => ControlPage.ServerTick(server));
             return;
         }
         var client = Sessions.Client;
         if (client != null && ReferenceEquals(__instance, client.Scene))
+        {
             Client.Run(() => ClientScout.Tick(client));
+            Tab.Run(() => ControlPage.ClientTick(client));
+            StatusPage.Run(StatusPanel.DescribeTick);
+        }
     }
 
     // Each catches what goes wrong itself: a save must never fail because of the plugin.
@@ -115,9 +126,6 @@ internal static class Hooks
 
     private static void LoadedPrefix(ContainerId containerId, BackupId? backupId) => MissionSaves.Loaded(containerId, backupId);
 
-    private static void TerminalCtorPostfix(TerminalScreenViewModel __instance)
-    {
-        Tab.Run(() => ScoutTab.AddTo(__instance));
-        DroneTab.Run(() => MinerTab.AddTo(__instance));
-    }
+    /// <summary>UI thread: the game builds its Control page (where the selected block's settings are).</summary>
+    private static void BlockControlsPostfix(BlockControlsScreen __instance) => Tab.Run(() => ControlPage.AddTo(__instance));
 }

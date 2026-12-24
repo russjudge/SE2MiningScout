@@ -37,6 +37,9 @@ internal static class ServerScout
     /// <summary>The scouts that are out, for the miners to keep clear of.</summary>
     public static IEnumerable<IDrone> Flying => Scouts.Values.Where(s => s.Flying);
 
+    /// <summary>The ship of the scout with this number, flying or back (server thread).</summary>
+    public static Entity? ShipOf(int number) => Scouts.TryGetValue(number, out var s) ? s.Entity : null;
+
     /// <summary>Scouts out, or about to be picked up from a save: there is something to keep with a save.</summary>
     public static bool Busy => ToResume.Count > 0 || Scouts.Values.Any(s => s.Flying);
 

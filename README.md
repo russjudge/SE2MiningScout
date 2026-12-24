@@ -10,6 +10,10 @@ and they split up in different directions and share the asteroids between them.
 It also adds the **Mining Core**. A ship with one, and drills, becomes a mining drone: it undocks, flies to the ore you
 ticked, mines until its cargo is nearly full, comes home, docks, unloads, and goes out again - until you stop it.
 
+And the **Mining Scout Status Core**: put one on your base or your ship, pick a screen on the same grid (an LCD panel, or
+one of a cockpit's screens), and what the scouts and mining drones are doing shows there instead of in the panel at the top
+left of your HUD. It hears them by radio, so it needs an antenna, and so does each drone.
+
 ## Before you run it
 
 This is a prototype plugin, not part of the game. A plugin is code that runs inside Space
@@ -25,8 +29,9 @@ save you care about first.
 3. Load a world in space with asteroids nearby, and a ship that has an **Ore Detector**, thrusters on
    all six sides, a gyroscope, and power/fuel.
 4. Place a **Scout Core** on the ship: build menu (G) -> Automation -> Controllers.
-5. Open that ship's terminal (K) -> **Grid** -> **Mining Scout** tab. Set the range, marker prefix and
-   colour, then press **Start survey** and watch it go (from the cockpit or outside).
+5. Open the terminal (K) -> **Control**, and select the **Scout Core** in the list of blocks. Its settings show below the
+   game's own ones (name, on/off). Set the range, marker prefix and colour, then press **Start survey** and watch it go
+   (from the cockpit or outside).
 6. For several scouts: fit out more ships the same way, park them near each other (10 m or more apart is best) and press
    **Start all nearby** on any one of them.
 
@@ -36,7 +41,15 @@ To try a mining drone (see *Mining drones* below for what the ship needs):
    **connector**, and place a **Mining Core** on it (build menu (G) -> Automation -> Controllers).
 2. Dock it on a connector of your base or carrier, with conveyors from that connector to a cargo container.
 3. Have ore tagged: run a scout first, or put an **Ore Detector** on the drone so it finds ore itself.
-4. Open the drone's terminal (K) -> **Grid** -> **Mining Drone** tab, tick the ore(s), press **Start mining**.
+4. Open the terminal (K) -> **Control**, select the drone's **Mining Core**, tick the ore(s) in its settings and press **Start mining**.
+
+To see the status on a screen instead of on the HUD (see *Mining Scout Status Core* below):
+
+1. On your base (or the ship you fly), place a **Mining Scout Status Core** (build menu (G) -> Automation -> Controllers), an
+   **Antenna**, and an **LCD panel** - or use a cockpit's screens.
+2. Make sure each scout and mining drone has an **Antenna** too.
+3. Open the terminal (K) -> **Control**, select the **Mining Scout Status Core**, and in its settings under *Show the status on*
+   pick the screen.
 
 Prefer starting from Steam? Add this to the game's Launch Options instead:
 `-plugins:"C:\full\path\to\SE2MiningScout.dll"`
@@ -45,12 +58,13 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
 
 - **Scout Core**: a one-cell (25 cm) block, the brain of the scout. Two construction components, no research
   needed. It can be fixed to a surface by any side except the one with the lens.
-  - Without a Scout Core a ship can't scout and its terminal has no *Mining Scout* tab.
+  - Without a Scout Core a ship can't scout: the scout's settings and its Start button are the Scout Core's.
   - The ship also needs an **Ore Detector**. Both have to be fully welded, and the detector switched on and powered
-    (the Scout Core uses no power itself). If something is missing, the tab says what and the survey won't start.
+    (the Scout Core uses no power itself). If something is missing, the Scout Core's settings say what and the survey won't start.
   - If the Scout Core stops working in flight, the ship stops and holds position. If the Ore Detector does,
     the ship comes home.
-- **Settings** live in the terminal's *Mining Scout* tab:
+- **Settings** are the Scout Core's, on the terminal's **Control** page: select the Scout Core in the list of blocks and they
+  show below the game's own settings for it (its name, on/off and so on):
   search range (200 m - 10 km, measured from where the ship starts), GPS marker name prefix and colour,
   fuel level to turn back at, whether damage sends it home, and cruise speed.
   All scouts use the same settings.
@@ -66,7 +80,7 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   - Scouts give way to each other: the one with the lower number goes first, the other waits beside its path. Each one's
     landing spot is kept free.
   - Each scout watches its own fuel and damage and goes back to its own start point.
-  - **All return home** and **Stop all** are in the tab; *Return home* and *Stop* there are for that ship alone.
+  - **All return home** and **Stop all** are in the Scout Core's settings; *Return home* and *Stop* there are for that ship alone.
   - When a scout starts while none are flying, that is a new survey, and everything in range is looked at again.
 - **Speed**: the game holds a ship with a cockpit to 20 m/s unless the pilot holds the boost key. The scout holds it
   during the flight, so your cruise speed setting is what counts, and lets go of it at the end.
@@ -82,14 +96,15 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
 - **Coming home**: flies back to the start point when every asteroid in range is surveyed, when fuel
   (hydrogen, or battery if the ship has no tanks) drops below your threshold, or when any block is
   damaged or destroyed.
-- A status panel at the top left shows what each scout is doing, its fuel level and the marker count.
+- A status panel at the top left shows what each scout is doing, its fuel level and the marker count - unless the world has a
+  working Mining Scout Status Core, which takes it over (see below).
 
 ## Mining drones
 
-- **Mining Core**: a one-cell (25 cm) block like the Scout Core, in the same place in the build menu. Without one a ship has no
-  *Mining Drone* tab. It has to be fully welded; it uses no power.
+- **Mining Core**: a one-cell (25 cm) block like the Scout Core, in the same place in the build menu. Its settings are on the terminal's
+  **Control** page: select the Mining Core and they show below the game's own. It has to be fully welded; it uses no power.
 - **The ship needs**: a Mining Core, power, at least one working **ship drill**, and thrusters in all six directions. Without
-  one of these Start is refused, and the tab says which.
+  one of these Start is refused, and the Mining Core's settings say which.
   - A **connector** makes it undock, dock and unload by itself. It has to be *docked when you press Start*: that is how it learns
     where its dock is and which way round it sits there. Started anywhere else, it comes back to that spot and waits for you to
     empty it.
@@ -102,32 +117,70 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   hole. When you press Start the plugin works out, from the real shapes of the blocks, whether the hull gets through:
   - It fits the hole it *mines*: nothing more to it.
   - It fits only the wider hole the drills *dig*: it backs up and digs itself room as it goes. Digging destroys ore, so it brings
-    home about a third to a half of what is there; the tab tells you when you start.
-  - Some part doesn't get through at all, by that calculation: the tab **warns** you - which block, how far it sticks out, the
+    home about a third to a half of what is there; the Mining Core's settings tell you when you start.
+  - Some part doesn't get through at all, by that calculation: the Mining Core's settings **warn** you - which block, how far it sticks out, the
     size of the ship and of the hole - and the ship mines all the same. Where its hull is held up it backs up and digs; if that
     doesn't free it, it leaves the hole, and after three such holes running it leaves that ore alone. The warning is a
     calculation, the rock has the last word: a wide tail far behind the drills, for one, is no trouble for ore near the surface.
-- **Which ore**: tick one or several ores in the tab, per ship. So one drone can mine Iron and Nickel while another mines Uranium.
+- **Which ore**: tick one or several ores in the Mining Core's settings, per ship. So one drone can mine Iron and Nickel while another mines Uranium.
   The setting is kept under the ship's name, so give each drone its own name.
 - **Where the ore is**: any GPS marker of yours that lies on an asteroid and is named after an ore, or ends with a space and the
   ore's name (`Iron`, `Scout Iron`, `Vein 3 Uranium`...). That covers every marker a scout places, whatever the prefix, and ones
-  you type in yourself. It goes to the nearest asteroid with ore it wants, within the range set in the tab (measured from its
+  you type in yourself. It goes to the nearest asteroid with ore it wants, within the range set in its settings (measured from its
   start point). One drone works an asteroid at a time; a second one takes another asteroid or waits.
 - **Untagged asteroids**: a drone with an Ore Detector that has no tagged ore to go to scans the nearest asteroid nobody has
   tagged or looked at. If it has ore the drone is after, it tags everything it found there, with the prefix and colour set in the
-  tab (and without making duplicates), and mines. If it doesn't, it leaves the asteroid untagged and moves on.
+  settings (and without making duplicates), and mines. If it doesn't, it leaves the asteroid untagged and moves on.
 - **Mining**: beside the asteroid it measures exactly where the ore is and drills parallel holes through it, mining where there
   is ore and only digging (faster, and nothing goes into the cargo) on the way to it. After the last hole it measures again and
   goes on until less than about 12 m3 is left, then moves to the next asteroid.
 - **Going home**: when the cargo is as full as you set (default 90%; a full drill counts as a full ship), or fuel is below the
-  level set in the tab. It backs out of the hole, flies home, stops in front of its dock, turns the way it was docked, goes in
+  level set in the settings. It backs out of the hole, flies home, stops in front of its dock, turns the way it was docked, goes in
   slowly and connects.
 - **Unloading**: all ore aboard (stone and ice count) is moved through the conveyors to cargo on the other side of the connector.
-  When it is empty it goes out again. If the dock's cargo is full, or there is no conveyor path, it says so in the tab and waits
+  When it is empty it goes out again. If the dock's cargo is full, or there is no conveyor path, it says so in its settings and waits
   on the dock until the ore is gone, however that happens. Ore is never put into another drone.
 - **Stopping**: *Return home* brings it home to unload and stay. *Stop* holds it where it is. Damage (if that is switched on in
-  the tab) sends it home to stay. Low fuel sends it home to wait: it goes out again when it has been refuelled.
-- The status panel at the top left lists drones that are out, and for a while after each change of what they are doing.
+  the settings) sends it home to stay. Low fuel sends it home to wait: it goes out again when it has been refuelled.
+- The status panel at the top left lists drones that are out, and for a while after each change of what they are doing -
+  unless the world has a working Mining Scout Status Core, which takes it over.
+
+## Mining Scout Status Core
+
+The status panel at the top left of the HUD is handy, but it sits over your view. The **Mining Scout Status Core** puts the
+same information - more of it - on a screen of your choice instead.
+
+- **The block**: a one-cell (25 cm) block like the other two cores, with a small screen and a green and a yellow light on
+  its front. Two construction components, no research needed. Build menu (G) -> Automation -> Controllers. It can be fixed
+  to a surface by any side except its front.
+- **Setting it up**: open the terminal (K) -> **Control**, and select the Mining Scout Status Core in the list of blocks. Its
+  settings show below the game's own ones for it (its name, on/off and so on):
+  - *Show the status on*: every screen on that grid is listed - each LCD panel, and each screen of a cockpit, seat or
+    console that has several, by the names the game gives them: the block's name as in the terminal's list, and for a block
+    with several screens the screen's name from the game's own screen settings and its number (some stock seats call their
+    screens "CustomDisplay01" and so on). Pick one: the one picked is framed in blue. *No screen* takes it off the screen it was on.
+  - *Text*: the text colour (a swatch, or type `#RRGGBB`) and its size. Next to the size it tells you about how many lines
+    and characters fit on the screen you picked.
+  - *Background*: the screen's background colour.
+  - *When it doesn't all fit*: the screen scrolls by itself - **a page at a time** (it breaks between drones where it can)
+    or **a line at a time** - and you set how many seconds each page or line stays. The first line shows where it is
+    ("page 2 of 3"). The title and the contact line stay at the top while the rest scrolls.
+  - *Now*: what is on the screen, how many drones it is in contact with, and the state of the grid's antenna.
+  - Changes are applied a moment after you make them; there is no Apply button.
+- **What it shows**: the scouts (what each is doing, what it has surveyed, ore markers, fuel) and the mining drones (what
+  each is doing, its ore, cargo, loads brought home, fuel), the time, and the two hotkeys while drones are out.
+- **Radio**: it hears a drone only when the drone's ship can reach this grid through the game's own antennas - **this grid
+  and the drone's ship each need a working Antenna**, and the drone's antenna has to reach this grid (stock antennas reach
+  10 km). A drone that is the same ship as the status core needs no antenna. A drone it can't hear is still listed, as
+  **NO SIGNAL** with the time and the last thing it said; one it has never heard is listed as *not heard from yet*.
+- **The HUD panel goes away** as soon as the world has a working Mining Scout Status Core - built, and not switched off -
+  whether or not you have picked its screen yet: from then on the status goes to the status core, not to the HUD. Grind the
+  core down (or it is destroyed, or its grid switched off) and the panel comes back within a couple of seconds. The hotkeys
+  work either way.
+- **The screen is given back**: the status core uses the screen's own text, colours and size settings. When you pick
+  another screen or *No screen*, or the core is switched off or removed, the screen goes back to what it showed before.
+- Several status cores can each show on their own screen, a grid can have more than one: each has its own settings.
+- Its setup is kept with the save, like the drones' missions (see below).
 
 ## Saving and loading
 
@@ -139,10 +192,13 @@ Prefer starting from Steam? Add this to the game's Launch Options instead:
   the panel), then carry on. Timeouts (a scan, a hole that doesn't get deeper) start afresh.
 - Each save, and each autosave slot, has its own record, so loading an older autosave picks up the missions as they were
   in *that* one. Kept in `%APPDATA%\SpaceEngineers2\MiningScout\Missions\`, beside the plugin's log - the game's save itself
-  is not changed. A save made while no drone was out has no record.
+  is not changed. A save made while no drone was out and no status core was set up has no record.
+- **Mining Scout Status Cores** that were set up are set up again on load: the same screen, colours, size and scrolling.
+  Like the drones, a status core's grid is found by its name and where it was, and the core and its screen by where they
+  sit on that grid.
 - A drone is found again by its **ship's name and where it was when the world was saved**, so don't rename it in between.
   One whose ship can't be found within about 15 seconds of the load (or that can't fly any more - no Scout Core, no thrust...)
-  is dropped, the tab says so, and its share of the work goes to the others.
+  is dropped, its core's settings say so, and its share of the work goes to the others.
 - Loading a world that was saved before this version, or without the plugin, works as before: drones out in it let go of
   their controls and stop.
 
@@ -163,8 +219,18 @@ Settings are kept in `scout-settings.json` next to the DLL, and each drone's ore
   for the two seconds after a load until the drones take over again, each ship goes on with the last stick input and drill
   setting the save had - which was what it was doing anyway.
 - Scouts are told apart by ship name and place, so give them different names if you want to recognise them in the list.
-- **The Scout Core and the Mining Core only exist while this plugin is loaded.** If you load a world without the plugin, the
-  game drops them from it and keeps the rest of each ship; save that world and they are gone for good.
+- **The Scout Core, the Mining Core and the Mining Scout Status Core only exist while this plugin is loaded.** If you load a
+  world without the plugin, the game drops them from it and keeps the rest of each ship; save that world and they are gone
+  for good.
+- A core's settings show on the Control page while that core is the only block selected - not with several blocks or a
+  group selected.
+- Mining Scout Status Core, further:
+  - It shows on screens of its own grid only (not on a ship docked to it, or on parts on rotors or pistons).
+  - How much fits on a screen is worked out from the game's font, but the widths are estimates: with very large text on a
+    small screen a line may be cut a little short, or now and then wrap. Text sizes 20-32 suit most screens.
+  - The screen's own text is replaced while it shows (and given back after). An image set on the screen stays behind the
+    text.
+  - If you rename the grid between saving and loading, its status core is not set up again on load: pick the screen again.
 - Needs working thrusters in all six directions: without them it can't brake every way, so it won't start. A scout also won't start while
   docked to a station: undock first (a mining drone starts from its dock).
 - It avoids things it could fly into; it doesn't dodge something that flies into it, except other scouts.
@@ -184,7 +250,7 @@ Settings are kept in `scout-settings.json` next to the DLL, and each drone's ore
   - Scouts have right of way over mining drones, and a drone with a lower number over one with a higher.
   - Whether the hull fits the hole is worked out for the ship's own grid only: parts on rotors, pistons or hinges are not
     counted. The clearance asked for is small (10 cm), and how closely the game cuts rock to a drill's reach has not been
-    measured in play yet - a ship the tab calls fitting may still be held up; then it backs up and digs.
+    measured in play yet - a ship the Mining Core's settings call fitting may still be held up; then it backs up and digs.
 - Built against Space Engineers 2 4.1.1.97 (Steam). A game update can break it.
 
 ## Logs

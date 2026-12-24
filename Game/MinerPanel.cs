@@ -4,66 +4,23 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Keen.Game2.Client.UI.TerminalScreen;
-using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.VRage.DCS.Components;
-using Keen.VRage.Library.Localization;
 using SE2Core;
 
 namespace SE2MiningScout.Game;
 
-/// <summary>Adds the "Mining Drone" sub-tab to a ship terminal's Grid category, if the ship has a Mining Core.</summary>
-internal static class MinerTab
-{
-    private const string TabId = "Grid/MiningDrone";
-    private static bool _logged;
-
-    public static void AddTo(TerminalScreenViewModel vm)
-    {
-        var subs = vm.SubScreens;
-        if (subs == null || subs.Any(s => s.Id.Value == TabId))
-            return;
-        var gridSub = subs.FirstOrDefault(s => s.Id.Value.StartsWith("Grid/", StringComparison.Ordinal));
-        var grid = vm.Interacted?.TryGet<CubeBlockComponent>()?.Grid;
-        if (gridSub == null || grid == null)
-            return; // not a ship terminal
-        if (!MinerParts.HasCore(grid))
-            return; // no Mining Core, no Mining Drone
-        Entity gridEntity = grid.Entity;
-        string name = grid.DisplayName.ToString();
-
-        var tab = new TerminalSubScreen(gridSub.Category, new TerminalScreenId(TabId), LocKey.FromString("Mining Drone"),
-            true, typeof(MinerTabView), self => CreateContent(self, gridEntity, name));
-        Hooks.SubScreenHeaderField?.SetValue(tab, "Mining Drone");
-        Hooks.SubScreensProperty!.SetValue(vm, subs.Append(tab).ToArray());
-        if (!_logged)
-        {
-            _logged = true;
-            Log.Write($"Mining Drone tab added (next to {gridSub.Id.Value}).");
-        }
-    }
-
-    private static object? CreateContent(TerminalSubScreen self, Entity grid, string name)
-    {
-        if (Dispatcher.UIThread.CheckAccess())
-            return new MinerTabView(grid, name);
-        // Avalonia controls must be built on the UI thread.
-        Dispatcher.UIThread.Post(() => Hooks.DroneTab.Run(() => self.SetContent(new MinerTabView(grid, name))));
-        return null;
-    }
-}
-
-/// <summary>The tab's content: which ores this ship mines and how full it comes home, the settings it shares with
-/// the scouts, buttons for this ship and for all mining drones, and live status.</summary>
-internal sealed class MinerTabView : UserControl
+/// <summary>A Mining Core's settings on the terminal's Control page: which ores this ship mines and how full it comes
+/// home, the settings it shares with the scouts, buttons for this ship and for all mining drones, and live status.
+/// UI thread.</summary>
+internal sealed class MinerPanel : UserControl
 {
     private readonly Entity _grid;
     private readonly SharedSettings _settings = new();
     private readonly TextBlock _notice = Ui.Text("", 14, FontWeight.SemiBold, wrap: true);
-    private readonly TextBlock _fleet = Ui.Text("", 14);
-    private readonly TextBlock _headline = Ui.Text("", 20, FontWeight.SemiBold);
+    private readonly TextBlock _fleet = Ui.Text("", 14, wrap: true);
+    private readonly TextBlock _headline = Ui.Text("", 18, FontWeight.SemiBold, wrap: true);
     private readonly TextBlock _detail = Ui.Text("", 14, wrap: true);
-    private readonly TextBlock _ship = Ui.Text("", 14);
+    private readonly TextBlock _ship = Ui.Text("", 14, wrap: true);
     private readonly TextBlock _fullLabel = Ui.Text("", 14), _oreHint = Ui.Text("", 14, wrap: true);
     private readonly WrapPanel _ores = new() { Orientation = Orientation.Horizontal, MaxWidth = 700 };
     private readonly Dictionary<string, CheckBox> _oreBoxes = new(StringComparer.OrdinalIgnoreCase);
@@ -75,7 +32,8 @@ internal sealed class MinerTabView : UserControl
     private DateTime _dirtySince = DateTime.MaxValue;
     private bool _loading = true;
 
-    public MinerTabView(Entity grid, string name)
+    /// <param name="name">The ship's name: its ores and cargo level are kept by it.</param>
+    public MinerPanel(Entity grid, string name)
     {
         _grid = grid;
         _name = name;
@@ -93,8 +51,7 @@ internal sealed class MinerTabView : UserControl
         _homeAll = Ui.Button("All return home", Hooks.DroneTab, () => Send(ScoutCommandKind.ReturnHome, null));
         _stopAll = Ui.Button("Stop all", Hooks.DroneTab, () => Send(ScoutCommandKind.Stop, null));
 
-        var panel = new StackPanel { Margin = new Thickness(28, 20), Spacing = 10, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
-        panel.Children.Add(Ui.Text("MINING DRONE", 24, FontWeight.Bold));
+        var panel = Ui.Page("Mining Drone");
         panel.Children.Add(Ui.Text("The Mining Core flies the ship and works its drills. Tick the ores it should mine, dock the ship on a connector " +
                                    "and press Start: it undocks, flies to the nearest asteroid where that ore is tagged, mines it, and comes back " +
                                    "to dock and unload when its cargo is nearly full - again and again, until you stop it. With an Ore Detector " +
@@ -116,16 +73,16 @@ internal sealed class MinerTabView : UserControl
         panel.Children.Add(Ui.Buttons(_homeAll, _stopAll));
         panel.Children.Add(_fleet);
         panel.Children.Add(Ui.Text($"While scouts or mining drones are out: {ScoutHud.HomeKeyLabel} = all return home, {ScoutHud.StopKeyLabel} = all stop and hold position.", 13, wrap: true));
-
-        Content = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = panel;
 
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => Hooks.DroneTab.Run(Refresh));
+        _timer.Stop();   // that constructor starts it
         AttachedToVisualTree += (_, _) =>
         {
             ScoutBus.View(this, _grid);
             _settings.Reload();
             _timer.Start();
-            Refresh();
+            Hooks.DroneTab.Run(Refresh);
         };
         DetachedFromVisualTree += (_, _) =>
         {
@@ -151,13 +108,9 @@ internal sealed class MinerTabView : UserControl
             _oreBoxes.Clear();
             foreach (var ore in names.Concat(chosen).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var box = new CheckBox
-                {
-                    Content = Ui.Text(ore, 14),
-                    IsChecked = chosen.Contains(ore, StringComparer.OrdinalIgnoreCase),
-                    MinWidth = 130,
-                    Margin = new Thickness(0, 0, 10, 0),
-                };
+                var box = Ui.Check(ore, chosen.Contains(ore, StringComparer.OrdinalIgnoreCase));
+                box.MinWidth = 130;
+                box.Margin = new Thickness(0, 0, 10, 0);
                 box.PropertyChanged += (_, e) =>
                 {
                     if (e.Property == ToggleButton.IsCheckedProperty)

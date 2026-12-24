@@ -13,6 +13,7 @@ namespace SE2MiningScout.Game;
 
 /// <summary>
 /// A small status panel (top left) while scouts or mining drones are busy and for a while after, plus the two hotkeys.
+/// While a Mining Scout Status Core shows the status on a display, the panel stays hidden; the hotkeys still work.
 /// UI thread for the panel; the input callback only queues commands.
 /// </summary>
 internal static class ScoutHud
@@ -87,7 +88,9 @@ internal static class ScoutHud
         bool scouts = busy > 0 || fleet.Scouts.Any(s => (now - s.Since).TotalSeconds < 20);
         // Miners work for hours: one that sits at home waiting isn't news for long.
         var shown = miners.Miners.Where(m => m.Out || (now - m.Since).TotalSeconds < 20).ToList();
-        _panel!.IsVisible = scouts || shown.Count > 0;
+        // While the world has a working Mining Scout Status Core, all this goes to it (and the screen it is set up on)
+        // instead: the panel stays out of the way.
+        _panel!.IsVisible = (scouts || shown.Count > 0) && !ScoutBus.StatusShowing;
         if (!_panel.IsVisible)
             return;
         var text = new List<string>();

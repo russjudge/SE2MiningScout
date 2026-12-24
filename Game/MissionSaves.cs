@@ -53,7 +53,7 @@ internal static class MissionSaves
             {
                 // A copy: the tick may swap the last one meanwhile, and this one gets the save's name written into it.
                 lock (Gate)
-                    file = _lastTick is { } last ? new MissionFile { Scouts = last.Scouts, Miners = last.Miners } : null;
+                    file = _lastTick is { } last ? new MissionFile { Scouts = last.Scouts, Miners = last.Miners, StatusCores = last.StatusCores } : null;
                 if (!_fallbackLogged)
                 {
                     _fallbackLogged = true;
@@ -87,7 +87,7 @@ internal static class MissionSaves
             {
                 // Not taken as the world was captured: the last server tick's snapshot is only a moment older, and far
                 // better than leaving the drones stranded. A copy, as in Capturing.
-                file = new MissionFile { Scouts = last.Scouts, Miners = last.Miners, SavedUtc = DateTime.UtcNow };
+                file = new MissionFile { Scouts = last.Scouts, Miners = last.Miners, StatusCores = last.StatusCores, SavedUtc = DateTime.UtcNow };
                 late = true;
             }
         }
@@ -128,12 +128,12 @@ internal static class MissionSaves
         if (now < _nextSnapshot)
             return;
         _nextSnapshot = now + SnapshotSeconds;
-        var file = ServerScout.Busy || ServerMiner.Busy ? Build() : null;
+        var file = ServerScout.Busy || ServerMiner.Busy || StatusCores.Busy ? Build() : null;
         lock (Gate)
             _lastTick = file;
     }
 
-    private static MissionFile Build() => new() { Scouts = ServerScout.Save(), Miners = ServerMiner.Save() };
+    private static MissionFile Build() => new() { Scouts = ServerScout.Save(), Miners = ServerMiner.Save(), StatusCores = StatusCores.Save() };
 
     // ------------------------------------------------------------------ loading
 
@@ -185,6 +185,20 @@ internal static class MissionSaves
                 return null;
             var part = _loaded!.Miners;
             _loaded.Miners = null;
+            return part;
+        }
+    }
+
+    /// <summary>The status cores' part of the save just loaded, once.</summary>
+    /// <param name="enteredAt">When the asking tick's world started running (<see cref="ServerScout.Now"/>).</param>
+    public static List<StatusCoreSave>? TakeStatusCores(double enteredAt)
+    {
+        lock (Gate)
+        {
+            if (!Fresh(enteredAt))
+                return null;
+            var part = _loaded!.StatusCores;
+            _loaded.StatusCores = null;
             return part;
         }
     }

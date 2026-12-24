@@ -18,10 +18,6 @@
       ],
       "ModifiedKeys": [
         {
-          "$Key": "NO_TERMINAL_FUNCTIONAL",
-          "$Value": "91e12dcf-837b-4bec-8269-cf48c52a1e1f"
-        },
-        {
           "$Key": "BlockDecalReceiverComponent",
           "$Value": "d674eb57-25e9-4e0e-8f51-b68dcf21599f"
         }
