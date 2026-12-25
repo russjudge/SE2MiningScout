@@ -34,10 +34,13 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/russjudge/SE2MiningScout</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <Version>1.2.0</Version>
     <AssemblyVersion>1.2.0.0</AssemblyVersion>
     <FileVersion>1.2.0.0</FileVersion>
-    <PackageReleaseNotes>- Moved status data to a block instead of the playing window.  Add block to a grid and point it at a display to watch.
-- Moved all settings to the new blocks to their properties under the Control tab, instead of using a newly created tab.</PackageReleaseNotes>
+    <PackageReleaseNotes>- Fixed what the plugin left behind when the game quit (physics shapes, asteroid reads), which the game reported as a crash.
+- Ore GPS markers use the game's icon for a marker you place, drawn in the colour picked for them, instead of the mission marker's icon.
+- Removed the orange status panel from the top left of the HUD: the drones' status shows on a Mining Scout Status Core's screen and on each core's Control page. The hotkeys work as before.
+- Details of every version: CHANGELOG.md.</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 
@@ -79,16 +82,13 @@
     <EmbeddedResource Remove="Art\**" />
     <None Remove="Art\**" />
     <None Update="Content\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="README.md" Pack="True" PackagePath="\" />
   </ItemGroup>
 
   <!-- Game assemblies: referenced in place, never copied (Private=false). Add more as needed;
        unused references cost nothing. -->
   <ItemGroup>
     <GameRef Include="VRage.Library;VRage.DCS;VRage.Core;VRage.Core.Game;VRage.Game;VRage.Game.Client;VRage.Physics;VRage.Render;VRage.Multiplayer;VRage.Input;VRage.Voxels;VRage.UI;VRage.UI.Shared;Game2.Simulation;Game2.Game;Game2.Client;Avalonia.Base;Avalonia.Controls" />
-    <None Include="..\SE2Projector\README.md">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
     <Reference Include="@(GameRef)">
       <HintPath>$(Game2Dir)\%(Identity).dll</HintPath>
       <Private>false</Private>
